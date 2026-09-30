@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="10.0.9" />
     <PackageReference Include="coverlet.collector" Version="6.0.4" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -21,6 +22,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\AgendaE.Dominio\AgendaE.Dominio.csproj" />
     <ProjectReference Include="..\..\src\AgendaE.Aplicacao\AgendaE.Aplicacao.csproj" />
+    <ProjectReference Include="..\..\src\AgendaE.Infraestrutura\AgendaE.Infraestrutura.csproj" />
   </ItemGroup>
 
 </Project>

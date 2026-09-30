@@ -4,16 +4,17 @@ public sealed class Agendamento : BaseEntity, ITenantEntity
 {
     private Agendamento() { }
 
-    public Agendamento(Guid tenantId, Guid unidadeId, Guid profissionalId, Guid clienteId,
+    public Agendamento(Guid tenantId, Guid unidadeId, Guid profissionalId, Guid clienteId, Guid servicoId,
         DateTimeOffset inicio, DateTimeOffset fim)
     {
-        if (tenantId == Guid.Empty || unidadeId == Guid.Empty || profissionalId == Guid.Empty || clienteId == Guid.Empty)
-            throw new ArgumentException("Tenant, unidade, profissional e cliente são obrigatórios.");
+        if (tenantId == Guid.Empty || unidadeId == Guid.Empty || profissionalId == Guid.Empty || clienteId == Guid.Empty || servicoId == Guid.Empty)
+            throw new ArgumentException("Tenant, unidade, profissional, cliente e serviço são obrigatórios.");
         if (fim <= inicio) throw new ArgumentException("O término deve ocorrer após o início.");
         TenantId = tenantId;
         UnidadeId = unidadeId;
         ProfissionalId = profissionalId;
         ClienteId = clienteId;
+        ServicoId = servicoId;
         Inicio = inicio;
         Fim = fim;
         Status = StatusAgendamento.Confirmado;
@@ -23,6 +24,11 @@ public sealed class Agendamento : BaseEntity, ITenantEntity
     public Guid UnidadeId { get; private set; }
     public Guid ProfissionalId { get; private set; }
     public Guid ClienteId { get; private set; }
+    public Guid ServicoId { get; private set; }
+    public Unidade? Unidade { get; private set; }
+    public Cliente? Cliente { get; private set; }
+    public Profissional? Profissional { get; private set; }
+    public Servico? Servico { get; private set; }
     public DateTimeOffset Inicio { get; private set; }
     public DateTimeOffset Fim { get; private set; }
     public StatusAgendamento Status { get; private set; }

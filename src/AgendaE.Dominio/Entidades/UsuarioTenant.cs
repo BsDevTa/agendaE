@@ -18,6 +18,7 @@ public sealed class UsuarioTenant : BaseEntity, ITenantEntity
 
     public Guid TenantId { get; private set; }
     public Guid UsuarioId { get; private set; }
+    public Usuario? Usuario { get; private set; }
     public PerfilSistema Perfil { get; private set; }
     public Guid? UnidadeId { get; private set; }
     public bool Ativo { get; private set; }

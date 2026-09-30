@@ -3,18 +3,27 @@ using AgendaE.Dominio.Entidades;
 
 namespace AgendaE.Aplicacao.Servicos;
 
-public sealed class ReservaAgendamentoService(ITenantContext tenantContext, IAgendamentoRepository repository)
+public sealed class ReservaAgendamentoService(
+    ITenantContext tenantContext,
+    IServicoRepository servicos,
+    IDisponibilidadeAgenda disponibilidade,
+    IAgendamentoRepository repository)
 {
-    public async Task<Guid> ReservarAsync(Guid unidadeId, Guid profissionalId, Guid clienteId,
-        DateTimeOffset inicio, DateTimeOffset fim, CancellationToken cancellationToken = default)
+    public async Task<Guid> ReservarAsync(Guid unidadeId, Guid profissionalId, Guid clienteId, Guid servicoId,
+        DateTimeOffset inicio, CancellationToken cancellationToken = default)
     {
         var tenantId = tenantContext.TenantId ?? throw new UnauthorizedAccessException("Tenant autenticado obrigatório.");
-        if (fim <= inicio) throw new ArgumentException("O término deve ocorrer após o início.");
+        var servico = await servicos.ObterAtivoAsync(tenantId, servicoId, cancellationToken)
+            ?? throw new InvalidOperationException("Serviço inexistente ou inativo para o tenant atual.");
+        var fim = inicio.AddMinutes(servico.DuracaoMinutos);
 
-        if (await repository.ExisteConflitoAsync(tenantId, unidadeId, profissionalId, inicio, fim, cancellationToken))
+        var resultado = await disponibilidade.VerificarAsync(tenantId, unidadeId, profissionalId, inicio, fim, cancellationToken);
+        if (!resultado.Disponivel && resultado.Motivo == MotivoIndisponibilidadeAgenda.Conflito)
             throw new HorarioIndisponivelException();
+        if (!resultado.Disponivel)
+            throw new InvalidOperationException($"O intervalo não está disponível: {resultado.Motivo}.");
 
-        var agendamento = new Agendamento(tenantId, unidadeId, profissionalId, clienteId, inicio, fim);
+        var agendamento = new Agendamento(tenantId, unidadeId, profissionalId, clienteId, servicoId, inicio, fim);
         await repository.AdicionarAsync(agendamento, cancellationToken);
         await repository.SalvarAsync(cancellationToken);
         return agendamento.Id;

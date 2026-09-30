@@ -1,8 +1,11 @@
 using System.Security.Claims;
 using System.Text;
 using AgendaE.Aplicacao.Abstracoes;
+using AgendaE.Aplicacao.Servicos;
 using AgendaE.Infraestrutura.Persistencia;
+using AgendaE.Infraestrutura.Seguranca;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 
@@ -11,31 +14,47 @@ builder.Services.AddControllers();
 builder.Services.AddOpenApi();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ITenantContext, TenantContextHttp>();
+builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
+builder.Services.AddScoped<IHashSenha, BcryptHashSenha>();
+builder.Services.AddScoped<ITokenAutenticacao, JwtTokenAutenticacao>();
+builder.Services.AddScoped<IAutorizacaoPermissao, AutorizacaoPermissao>();
 
 var connectionString = builder.Configuration.GetConnectionString("AgendaE");
 if (!string.IsNullOrWhiteSpace(connectionString))
 {
     builder.Services.AddDbContext<AgendaEDbContext>(options => options.UseMySQL(connectionString));
     builder.Services.AddScoped<IAgendamentoRepository, AgendamentoRepository>();
+    builder.Services.AddScoped<IServicoRepository, ServicoRepository>();
+    builder.Services.AddScoped<IDisponibilidadeAgenda, DisponibilidadeAgendaQuery>();
+    builder.Services.AddScoped<IUsuarioAutenticacaoRepositorio, UsuarioAutenticacaoRepositorio>();
+    builder.Services.AddScoped<ReservaAgendamentoService>();
 }
 
 var jwtKey = builder.Configuration["Authentication:Jwt:Key"];
-if (!string.IsNullOrWhiteSpace(jwtKey))
+if (!string.IsNullOrWhiteSpace(jwtKey) && jwtKey != "CHANGE_ME_IN_DEVELOPMENT")
 {
+    var jwtIssuer = builder.Configuration["Authentication:Jwt:Issuer"];
+    var jwtAudience = builder.Configuration["Authentication:Jwt:Audience"];
+    if (Encoding.UTF8.GetByteCount(jwtKey) < 32 || string.IsNullOrWhiteSpace(jwtIssuer) || string.IsNullOrWhiteSpace(jwtAudience))
+        throw new InvalidOperationException("Configure Authentication:Jwt:Key (mínimo 32 bytes), Issuer e Audience.");
     builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
     {
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
-            ValidIssuer = builder.Configuration["Authentication:Jwt:Issuer"],
+            ValidIssuer = jwtIssuer,
             ValidateAudience = true,
-            ValidAudience = builder.Configuration["Authentication:Jwt:Audience"],
+            ValidAudience = jwtAudience,
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
             ValidateLifetime = true,
             ClockSkew = TimeSpan.FromSeconds(30)
         };
     });
+}
+else if (!builder.Environment.IsDevelopment())
+{
+    throw new InvalidOperationException("Authentication:Jwt:Key deve ser configurada fora do ambiente de desenvolvimento.");
 }
 builder.Services.AddAuthorization();
 builder.Services.AddHealthChecks();

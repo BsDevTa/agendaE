@@ -11,6 +11,15 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
     public DbSet<UsuarioTenant> UsuariosTenants => Set<UsuarioTenant>();
     public DbSet<Estabelecimento> Estabelecimentos => Set<Estabelecimento>();
     public DbSet<Unidade> Unidades => Set<Unidade>();
+    public DbSet<Cliente> Clientes => Set<Cliente>();
+    public DbSet<Profissional> Profissionais => Set<Profissional>();
+    public DbSet<ProfissionalUnidade> ProfissionaisUnidades => Set<ProfissionalUnidade>();
+    public DbSet<Servico> Servicos => Set<Servico>();
+    public DbSet<HorarioFuncionamentoUnidade> HorariosFuncionamentoUnidade => Set<HorarioFuncionamentoUnidade>();
+    public DbSet<DisponibilidadeProfissional> DisponibilidadesProfissionais => Set<DisponibilidadeProfissional>();
+    public DbSet<BloqueioAgenda> BloqueiosAgenda => Set<BloqueioAgenda>();
+    public DbSet<IndisponibilidadeProfissional> IndisponibilidadesProfissionais => Set<IndisponibilidadeProfissional>();
+    public DbSet<ExcecaoHorarioUnidade> ExcecoesHorarioUnidade => Set<ExcecaoHorarioUnidade>();
     public DbSet<ModuloTenant> ModulosTenants => Set<ModuloTenant>();
     public DbSet<ModuloEstabelecimento> ModulosEstabelecimentos => Set<ModuloEstabelecimento>();
     public DbSet<Agendamento> Agendamentos => Set<Agendamento>();
@@ -39,8 +48,10 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
         modelBuilder.Entity<UsuarioTenant>(entity =>
         {
             entity.HasKey(x => x.Id);
-            entity.HasIndex(x => new { x.TenantId, x.UsuarioId }).IsUnique();
+            entity.HasAlternateKey(x => new { x.TenantId, x.UsuarioId });
             entity.Property(x => x.Perfil).HasConversion<string>().HasMaxLength(40);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);
             entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
         });
         modelBuilder.Entity<Estabelecimento>(entity =>
@@ -50,6 +61,7 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
             entity.HasIndex(x => new { x.TenantId, x.Slug }).IsUnique();
             entity.Property(x => x.NomeFantasia).HasMaxLength(180).IsRequired();
             entity.Property(x => x.Slug).HasMaxLength(100).IsRequired();
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
         });
         modelBuilder.Entity<Unidade>(entity =>
@@ -68,6 +80,7 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
             entity.HasKey(x => x.Id);
             entity.HasIndex(x => new { x.TenantId, x.Modulo }).IsUnique();
             entity.Property(x => x.Modulo).HasConversion<string>().HasMaxLength(40);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
         });
         modelBuilder.Entity<ModuloEstabelecimento>(entity =>
@@ -80,14 +93,127 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
                 .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
             entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
         });
+        modelBuilder.Entity<Cliente>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id });
+            entity.Property(x => x.Nome).HasMaxLength(180).IsRequired();
+            entity.Property(x => x.Email).HasMaxLength(320);
+            entity.Property(x => x.Telefone).HasMaxLength(40);
+            entity.Property(x => x.Documento).HasMaxLength(40);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+        });
+        modelBuilder.Entity<Servico>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id });
+            entity.Property(x => x.Nome).HasMaxLength(180).IsRequired();
+            entity.Property(x => x.Descricao).HasMaxLength(1000);
+            entity.Property(x => x.Preco).HasPrecision(10, 2);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+        });
+        modelBuilder.Entity<Profissional>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id });
+            entity.Property(x => x.Nome).HasMaxLength(180).IsRequired();
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.UsuarioTenant).WithMany()
+                .HasForeignKey(x => new { x.TenantId, x.UsuarioId })
+                .HasPrincipalKey(x => new { x.TenantId, x.UsuarioId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+        });
+        modelBuilder.Entity<ProfissionalUnidade>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasAlternateKey(x => new { x.TenantId, x.ProfissionalId, x.UnidadeId });
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Profissional>().WithMany().HasForeignKey(x => new { x.TenantId, x.ProfissionalId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Unidade>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnidadeId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+        });
+        modelBuilder.Entity<HorarioFuncionamentoUnidade>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id });
+            entity.HasIndex(x => new { x.TenantId, x.UnidadeId, x.DiaSemana, x.Ativo });
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Unidade>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnidadeId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+        });
+        modelBuilder.Entity<DisponibilidadeProfissional>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id });
+            entity.HasIndex(x => new { x.TenantId, x.ProfissionalId, x.UnidadeId, x.DiaSemana, x.Ativo });
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Profissional>().WithMany().HasForeignKey(x => new { x.TenantId, x.ProfissionalId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Unidade>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnidadeId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ProfissionalUnidade>().WithMany()
+                .HasForeignKey(x => new { x.TenantId, x.ProfissionalId, x.UnidadeId })
+                .HasPrincipalKey(x => new { x.TenantId, x.ProfissionalId, x.UnidadeId })
+                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+        });
+        modelBuilder.Entity<BloqueioAgenda>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id });
+            entity.HasIndex(x => new { x.TenantId, x.UnidadeId, x.Inicio, x.Fim, x.Ativo });
+            entity.Property(x => x.Descricao).HasMaxLength(500);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Unidade>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnidadeId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Profissional>().WithMany().HasForeignKey(x => new { x.TenantId, x.ProfissionalId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+        });
+        modelBuilder.Entity<IndisponibilidadeProfissional>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id });
+            entity.HasIndex(x => new { x.TenantId, x.ProfissionalId, x.Inicio, x.Fim, x.Ativo });
+            entity.Property(x => x.Tipo).HasConversion<string>().HasMaxLength(30);
+            entity.Property(x => x.Descricao).HasMaxLength(500);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Profissional>().WithMany().HasForeignKey(x => new { x.TenantId, x.ProfissionalId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+        });
+        modelBuilder.Entity<ExcecaoHorarioUnidade>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id });
+            entity.HasIndex(x => new { x.TenantId, x.UnidadeId, x.Data, x.Ativo });
+            entity.Property(x => x.Descricao).HasMaxLength(500);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Unidade>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnidadeId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+        });
         modelBuilder.Entity<Agendamento>(entity =>
         {
             entity.HasKey(x => x.Id);
             entity.HasAlternateKey(x => new { x.TenantId, x.Id });
             entity.HasIndex(x => new { x.TenantId, x.UnidadeId, x.ProfissionalId, x.Inicio, x.Fim });
             entity.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
-            entity.HasOne<Unidade>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnidadeId })
+            entity.HasOne(x => x.Unidade).WithMany().HasForeignKey(x => new { x.TenantId, x.UnidadeId })
                 .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Cliente).WithMany().HasForeignKey(x => new { x.TenantId, x.ClienteId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Profissional).WithMany().HasForeignKey(x => new { x.TenantId, x.ProfissionalId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne(x => x.Servico).WithMany().HasForeignKey(x => new { x.TenantId, x.ServicoId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
         });
         base.OnModelCreating(modelBuilder);
