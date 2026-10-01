@@ -1,0 +1,32 @@
+<section class="client-detail-page">
+  <a class="back-link" routerLink="/admin/clientes"><span aria-hidden="true">←</span> Voltar para clientes</a>
+
+  <div class="detail-state loading-state client-state" *ngIf="isLoading"><span class="loader"></span><strong>Carregando cliente</strong><span>Buscando os dados do seu espaço.</span></div>
+  <div class="detail-state error-state client-state" *ngIf="!isLoading && errorMessage" role="alert"><span class="state-icon">!</span><strong>{{ errorMessage }}</strong><a class="text-button" routerLink="/admin/clientes">Voltar para a lista <span aria-hidden="true">→</span></a></div>
+
+  <ng-container *ngIf="!isLoading && !errorMessage">
+    <header class="detail-header">
+      <div class="detail-heading"><span class="detail-avatar">{{ cliente?.nome?.slice(0, 2)?.toUpperCase() || '＋' }}</span><div><div class="clients-breadcrumb"><span>Clientes</span><b>/</b><strong>{{ isNew ? 'Novo cadastro' : 'Perfil' }}</strong></div><h1>{{ pageTitle }}</h1><p>{{ isNew ? 'Adicione uma nova pessoa à sua base de relacionamento.' : 'Informações e histórico de relacionamento.' }}</p></div></div>
+      <div class="detail-actions" *ngIf="!isNew && cliente"><span class="status-badge" [class.inactive]="!cliente.ativo"><i></i>{{ cliente.ativo ? 'Cliente ativo' : 'Cliente inativo' }}</span><button *ngIf="!isEditing" type="button" class="secondary-button" (click)="startEditing()">✎ Editar</button><button *ngIf="!isEditing && cliente.ativo" type="button" class="danger-outline-button" (click)="confirmingDeactivation = true">⊘ Desativar</button></div>
+    </header>
+
+    <div class="success-message" *ngIf="successMessage" role="status"><span>✓</span>{{ successMessage }}</div>
+
+    <section class="detail-grid" [class.is-editing]="isEditing">
+      <article class="detail-card profile-card">
+        <div class="detail-card-heading"><div><p class="eyebrow">Dados principais</p><h2>Perfil do cliente</h2></div><span class="card-mark">✦</span></div>
+        <form *ngIf="isEditing; else readonlyProfile" [formGroup]="form" (ngSubmit)="save()">
+          <label for="nome">Nome completo<input id="nome" type="text" formControlName="nome" placeholder="Nome do cliente"><small class="field-error" *ngIf="form.controls['nome'].touched && form.controls['nome'].invalid">Informe o nome do cliente.</small></label>
+          <label for="email">E-mail<input id="email" type="email" formControlName="email" placeholder="cliente@exemplo.com"><small class="field-error" *ngIf="form.controls['email'].touched && form.controls['email'].invalid">Informe um e-mail válido.</small></label>
+          <div class="form-columns"><label for="telefone">Telefone<input id="telefone" type="tel" formControlName="telefone" placeholder="(71) 00000-0000"></label><label for="documento">Documento<input id="documento" type="text" formControlName="documento" placeholder="CPF ou outro documento"></label></div>
+          <div class="form-actions"><button type="button" class="secondary-button" (click)="cancelEditing()">Cancelar</button><button type="submit" class="client-primary-button" [disabled]="isSaving">{{ isSaving ? 'Salvando...' : 'Salvar cliente' }} <span aria-hidden="true">→</span></button></div>
+        </form>
+        <ng-template #readonlyProfile><div class="readonly-fields"><div><small>Nome completo</small><strong>{{ cliente?.nome }}</strong></div><div><small>E-mail</small><strong>{{ cliente?.email || 'Não informado' }}</strong></div><div class="form-columns"><div><small>Telefone</small><strong>{{ cliente?.telefone || 'Não informado' }}</strong></div><div><small>Documento</small><strong>{{ cliente?.documento || 'Não informado' }}</strong></div></div></div></ng-template>
+      </article>
+
+      <aside class="detail-card history-card"><div class="detail-card-heading"><div><p class="eyebrow">Relacionamento</p><h2>Resumo</h2></div><span class="card-mark">◌</span></div><div class="summary-item"><span>Cliente desde</span><strong>{{ cliente?.criadoEm | date: 'dd MMM yyyy' }}</strong></div><div class="summary-item"><span>Última atualização</span><strong>{{ cliente?.atualizadoEm ? (cliente?.atualizadoEm | date: 'dd MMM yyyy') : 'Ainda não atualizada' }}</strong></div><div class="summary-callout"><span>✦</span><p>Este espaço será conectado ao histórico de atendimentos.</p></div></aside>
+    </section>
+  </ng-container>
+
+  <div class="confirmation-backdrop" *ngIf="confirmingDeactivation" (click)="confirmingDeactivation = false"><section class="confirmation-dialog" role="dialog" aria-modal="true" (click)="$event.stopPropagation()"><span class="dialog-symbol">!</span><h2>Desativar cliente?</h2><p><strong>{{ cliente?.nome }}</strong> deixará de aparecer como cliente ativo. O histórico será preservado.</p><div class="dialog-actions"><button type="button" class="secondary-button" (click)="confirmingDeactivation = false">Manter ativo</button><button type="button" class="danger-button" (click)="deactivate()" [disabled]="isSaving">{{ isSaving ? 'Desativando...' : 'Desativar cliente' }}</button></div></section></div>
+</section>

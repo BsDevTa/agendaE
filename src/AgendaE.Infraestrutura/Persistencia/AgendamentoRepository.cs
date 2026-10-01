@@ -8,6 +8,14 @@ namespace AgendaE.Infraestrutura.Persistencia;
 
 public sealed class AgendamentoRepository(AgendaEDbContext dbContext) : IAgendamentoRepository
 {
+    public async Task<IReadOnlyList<Agendamento>> ListarAsync(CancellationToken cancellationToken = default) =>
+        await dbContext.Agendamentos.AsNoTracking()
+            .OrderByDescending(x => x.Inicio)
+            .ToListAsync(cancellationToken);
+
+    public Task<Agendamento?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+        dbContext.Agendamentos.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
+
     public async Task<bool> ExisteConflitoAsync(Guid tenantId, Guid unidadeId, Guid profissionalId,
         DateTimeOffset inicio, DateTimeOffset fim, CancellationToken cancellationToken = default) =>
         false; // A validação autoritativa ocorre dentro da transação serializável em SalvarAsync.

@@ -1,6 +1,7 @@
 using AgendaE.Aplicacao.Abstracoes;
 using AgendaE.Dominio.Entidades;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace AgendaE.Infraestrutura.Persistencia;
 
@@ -142,6 +143,10 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
             entity.HasKey(x => x.Id);
             entity.HasAlternateKey(x => new { x.TenantId, x.Id });
             entity.HasIndex(x => new { x.TenantId, x.UnidadeId, x.DiaSemana, x.Ativo });
+            entity.Property(x => x.Inicio).HasConversion(new ValueConverter<TimeOnly, TimeSpan>(
+                value => value.ToTimeSpan(), value => TimeOnly.FromTimeSpan(value)));
+            entity.Property(x => x.Fim).HasConversion(new ValueConverter<TimeOnly, TimeSpan>(
+                value => value.ToTimeSpan(), value => TimeOnly.FromTimeSpan(value)));
             entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Unidade>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnidadeId })
                 .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
@@ -152,6 +157,10 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
             entity.HasKey(x => x.Id);
             entity.HasAlternateKey(x => new { x.TenantId, x.Id });
             entity.HasIndex(x => new { x.TenantId, x.ProfissionalId, x.UnidadeId, x.DiaSemana, x.Ativo });
+            entity.Property(x => x.Inicio).HasConversion(new ValueConverter<TimeOnly, TimeSpan>(
+                value => value.ToTimeSpan(), value => TimeOnly.FromTimeSpan(value)));
+            entity.Property(x => x.Fim).HasConversion(new ValueConverter<TimeOnly, TimeSpan>(
+                value => value.ToTimeSpan(), value => TimeOnly.FromTimeSpan(value)));
             entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Profissional>().WithMany().HasForeignKey(x => new { x.TenantId, x.ProfissionalId })
                 .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
@@ -193,6 +202,12 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
             entity.HasKey(x => x.Id);
             entity.HasAlternateKey(x => new { x.TenantId, x.Id });
             entity.HasIndex(x => new { x.TenantId, x.UnidadeId, x.Data, x.Ativo });
+            entity.Property(x => x.Inicio).HasConversion(new ValueConverter<TimeOnly?, TimeSpan?>(
+                value => value.HasValue ? value.Value.ToTimeSpan() : null,
+                value => value.HasValue ? TimeOnly.FromTimeSpan(value.Value) : null));
+            entity.Property(x => x.Fim).HasConversion(new ValueConverter<TimeOnly?, TimeSpan?>(
+                value => value.HasValue ? value.Value.ToTimeSpan() : null,
+                value => value.HasValue ? TimeOnly.FromTimeSpan(value.Value) : null));
             entity.Property(x => x.Descricao).HasMaxLength(500);
             entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Unidade>().WithMany().HasForeignKey(x => new { x.TenantId, x.UnidadeId })

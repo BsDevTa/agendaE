@@ -1,0 +1,53 @@
+<section class="clients-page">
+  <div class="clients-header">
+    <div>
+      <div class="clients-breadcrumb"><span>Administração</span><b>/</b><strong>Clientes</strong></div>
+      <p class="eyebrow">Relacionamentos que permanecem</p>
+      <h1>Clientes</h1>
+      <p class="page-description">Cuide de cada pessoa que escolhe voltar ao seu espaço.</p>
+    </div>
+    <a class="client-primary-button" routerLink="/admin/clientes/novo"><span aria-hidden="true">＋</span>Novo cliente</a>
+  </div>
+
+  <div class="client-metrics" *ngIf="!isLoading && !errorMessage">
+    <article><span class="metric-symbol coral">♧</span><div><small>Total de clientes</small><strong>{{ clientes.length }}</strong></div></article>
+    <article><span class="metric-symbol mint">✓</span><div><small>Clientes ativos</small><strong>{{ activeCount }}</strong></div></article>
+    <article><span class="metric-symbol sand">◌</span><div><small>Inativos</small><strong>{{ inactiveCount }}</strong></div></article>
+  </div>
+
+  <div class="client-state loading-state" *ngIf="isLoading" aria-live="polite">
+    <span class="loader"></span><strong>Carregando seus clientes</strong><span>Estamos organizando os dados do seu espaço.</span>
+  </div>
+
+  <div class="client-state error-state" *ngIf="!isLoading && errorMessage" role="alert">
+    <span class="state-icon">!</span><strong>{{ errorMessage }}</strong><button type="button" class="text-button" (click)="loadClientes()">Tentar novamente <span aria-hidden="true">→</span></button>
+  </div>
+
+  <div class="empty-state client-state" *ngIf="!isLoading && !errorMessage && clientes.length === 0">
+    <span class="empty-icon">♧</span><strong>Seu primeiro cliente começa aqui.</strong><span>Cadastre uma pessoa e comece a construir relações duradouras.</span><a class="client-primary-button" routerLink="/admin/clientes/novo">Cadastrar cliente <span aria-hidden="true">→</span></a>
+  </div>
+
+  <section class="clients-table-panel" *ngIf="!isLoading && !errorMessage && clientes.length > 0">
+    <div class="table-toolbar"><div><p class="eyebrow">Base de relacionamento</p><h2>Todos os clientes <span>{{ clientes.length }}</span></h2></div><span class="table-note">Atualizado agora</span></div>
+    <div class="clients-table-scroll">
+      <table>
+        <thead><tr><th>Cliente</th><th>Contato</th><th>Documento</th><th>Status</th><th class="actions-heading">Ações</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let client of clientes; trackBy: trackById">
+            <td><button class="client-cell" type="button" (click)="view(client)"><span class="client-avatar">{{ client.nome.slice(0, 2).toUpperCase() }}</span><span><strong>{{ client.nome }}</strong><small>Cliente desde {{ client.criadoEm | date: 'MMM yyyy' }}</small></span></button></td>
+            <td><span class="contact-cell">{{ client.email || 'Sem e-mail' }}<small>{{ client.telefone || 'Sem telefone' }}</small></span></td>
+            <td><span class="document-cell">{{ client.documento || 'Não informado' }}</span></td>
+            <td><span class="status-badge" [class.inactive]="!client.ativo"><i></i>{{ client.ativo ? 'Ativo' : 'Inativo' }}</span></td>
+            <td><div class="row-actions"><button type="button" class="table-action" (click)="view(client)" aria-label="Visualizar cliente" title="Visualizar cliente">↗</button><a class="table-action" [routerLink]="['/admin/clientes', client.id]" aria-label="Editar cliente" title="Editar cliente">✎</a><button *ngIf="client.ativo" type="button" class="table-action danger" (click)="openDeactivate(client)" aria-label="Desativar cliente" title="Desativar cliente">⊘</button><button *ngIf="!client.ativo" type="button" class="table-action" (click)="activate(client)" [disabled]="statusLoadingId === client.id" aria-label="Reativar cliente" title="Reativar cliente">↻</button></div></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="confirmation-backdrop" *ngIf="confirmingClient" (click)="closeConfirmation()">
+    <section class="confirmation-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmation-title" (click)="$event.stopPropagation()">
+      <span class="dialog-symbol">!</span><h2 id="confirmation-title">Desativar cliente?</h2><p><strong>{{ confirmingClient.nome }}</strong> não aparecerá como cliente ativo nos próximos atendimentos. O histórico será preservado.</p><div class="dialog-actions"><button type="button" class="secondary-button" (click)="closeConfirmation()">Manter ativo</button><button type="button" class="danger-button" (click)="confirmDeactivate()" [disabled]="statusLoadingId">{{ statusLoadingId ? 'Desativando...' : 'Desativar cliente' }}</button></div>
+    </section>
+  </div>
+</section>

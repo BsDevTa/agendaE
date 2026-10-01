@@ -15,6 +15,12 @@ builder.Services.AddOpenApi();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ITenantContext, TenantContextHttp>();
 builder.Services.AddScoped<IAuthenticationService, AuthenticationService>();
+builder.Services.AddScoped<IClienteService, ClienteService>();
+builder.Services.AddScoped<IServicoService, ServicoService>();
+builder.Services.AddScoped<IProfissionalService, ProfissionalService>();
+builder.Services.AddScoped<IUnidadeService, UnidadeService>();
+builder.Services.AddScoped<IDisponibilidadeProfissionalService, DisponibilidadeProfissionalService>();
+builder.Services.AddScoped<IAgendamentoService, AgendamentoService>();
 builder.Services.AddScoped<IHashSenha, BcryptHashSenha>();
 builder.Services.AddScoped<ITokenAutenticacao, JwtTokenAutenticacao>();
 builder.Services.AddScoped<IAutorizacaoPermissao, AutorizacaoPermissao>();
@@ -27,35 +33,53 @@ if (!string.IsNullOrWhiteSpace(connectionString))
     builder.Services.AddScoped<IServicoRepository, ServicoRepository>();
     builder.Services.AddScoped<IDisponibilidadeAgenda, DisponibilidadeAgendaQuery>();
     builder.Services.AddScoped<IUsuarioAutenticacaoRepositorio, UsuarioAutenticacaoRepositorio>();
+    builder.Services.AddScoped<IClienteRepository, ClienteRepository>();
+    builder.Services.AddScoped<IProfissionalRepository, ProfissionalRepository>();
+    builder.Services.AddScoped<IProfissionalUnidadeRepository, ProfissionalUnidadeRepository>();
+    builder.Services.AddScoped<IUnidadeRepository, UnidadeRepository>();
+    builder.Services.AddScoped<IHorarioFuncionamentoUnidadeRepository, HorarioFuncionamentoUnidadeRepository>();
+    builder.Services.AddScoped<IExcecaoHorarioUnidadeRepository, ExcecaoHorarioUnidadeRepository>();
+    builder.Services.AddScoped<IDisponibilidadeProfissionalRepository, DisponibilidadeProfissionalRepository>();
+    builder.Services.AddScoped<IBloqueioAgendaRepository, BloqueioAgendaRepository>();
+    builder.Services.AddScoped<IIndisponibilidadeProfissionalRepository, IndisponibilidadeProfissionalRepository>();
     builder.Services.AddScoped<ReservaAgendamentoService>();
 }
 
-var jwtKey = builder.Configuration["Authentication:Jwt:Key"];
-if (!string.IsNullOrWhiteSpace(jwtKey) && jwtKey != "CHANGE_ME_IN_DEVELOPMENT")
+var isDevelopment = builder.Environment.IsDevelopment();
+var configuredJwtKey = builder.Configuration["Authentication:Jwt:Key"];
+var configuredJwtKeyIsValid = !string.IsNullOrWhiteSpace(configuredJwtKey) &&
+    configuredJwtKey != "CHANGE_ME_IN_DEVELOPMENT" &&
+    Encoding.UTF8.GetByteCount(configuredJwtKey) >= 32;
+if (!configuredJwtKeyIsValid && !isDevelopment)
+    throw new InvalidOperationException("Configure Authentication:Jwt:Key (mínimo 32 bytes) fora do ambiente de desenvolvimento.");
+
+var jwtKey = configuredJwtKeyIsValid
+    ? configuredJwtKey!
+    : "AgendaE-Development-Jwt-Key-Only-Local-2026-Do-Not-Use-In-Production";
+builder.Configuration["Authentication:Jwt:Key"] = jwtKey;
+var jwtIssuer = builder.Configuration["Authentication:Jwt:Issuer"];
+var jwtAudience = builder.Configuration["Authentication:Jwt:Audience"];
+if (string.IsNullOrWhiteSpace(jwtIssuer) || string.IsNullOrWhiteSpace(jwtAudience))
+    throw new InvalidOperationException("Configure Authentication:Jwt:Issuer e Audience.");
+
+builder.Services.AddAuthentication(options =>
 {
-    var jwtIssuer = builder.Configuration["Authentication:Jwt:Issuer"];
-    var jwtAudience = builder.Configuration["Authentication:Jwt:Audience"];
-    if (Encoding.UTF8.GetByteCount(jwtKey) < 32 || string.IsNullOrWhiteSpace(jwtIssuer) || string.IsNullOrWhiteSpace(jwtAudience))
-        throw new InvalidOperationException("Configure Authentication:Jwt:Key (mínimo 32 bytes), Issuer e Audience.");
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+    options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
+    options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+}).AddJwtBearer(options =>
+{
+    options.TokenValidationParameters = new TokenValidationParameters
     {
-        options.TokenValidationParameters = new TokenValidationParameters
-        {
-            ValidateIssuer = true,
-            ValidIssuer = jwtIssuer,
-            ValidateAudience = true,
-            ValidAudience = jwtAudience,
-            ValidateIssuerSigningKey = true,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
-            ValidateLifetime = true,
-            ClockSkew = TimeSpan.FromSeconds(30)
-        };
-    });
-}
-else if (!builder.Environment.IsDevelopment())
-{
-    throw new InvalidOperationException("Authentication:Jwt:Key deve ser configurada fora do ambiente de desenvolvimento.");
-}
+        ValidateIssuer = true,
+        ValidIssuer = jwtIssuer,
+        ValidateAudience = true,
+        ValidAudience = jwtAudience,
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
+        ValidateLifetime = true,
+        ClockSkew = TimeSpan.FromSeconds(30)
+    };
+});
 builder.Services.AddAuthorization();
 builder.Services.AddHealthChecks();
 builder.Services.AddRateLimiter(options => options.AddFixedWindowLimiter("api", limiter =>
@@ -70,6 +94,11 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
 
 var app = builder.Build();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
+if (app.Environment.IsDevelopment() && !string.IsNullOrWhiteSpace(connectionString))
+{
+    var developmentTenantId = await DevelopmentDataSeeder.SeedAsync(connectionString);
+    Console.WriteLine($"AgendaE Development seed pronto. TenantId: {developmentTenantId}");
+}
 app.UseHttpsRedirection();
 app.UseCors();
 app.UseRateLimiter();

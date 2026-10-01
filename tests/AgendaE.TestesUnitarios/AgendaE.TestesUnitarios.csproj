@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\AgendaE.Dominio\AgendaE.Dominio.csproj" />
     <ProjectReference Include="..\..\src\AgendaE.Aplicacao\AgendaE.Aplicacao.csproj" />
     <ProjectReference Include="..\..\src\AgendaE.Infraestrutura\AgendaE.Infraestrutura.csproj" />
+    <ProjectReference Include="..\..\src\AgendaE.Api\AgendaE.Api.csproj" />
   </ItemGroup>
 
 </Project>

@@ -36,7 +36,23 @@ public sealed class Agendamento : BaseEntity, ITenantEntity
     public bool Sobrepoe(DateTimeOffset inicio, DateTimeOffset fim) =>
         Status != StatusAgendamento.Cancelado && Inicio < fim && Fim > inicio;
 
-    public void Cancelar() => Status = StatusAgendamento.Cancelado;
+    public void Cancelar()
+    {
+        if (Status != StatusAgendamento.Confirmado)
+            throw new InvalidOperationException("Somente agendamentos confirmados podem ser cancelados.");
+
+        Status = StatusAgendamento.Cancelado;
+        AtualizadoEm = DateTimeOffset.UtcNow;
+    }
+
+    public void Concluir()
+    {
+        if (Status != StatusAgendamento.Confirmado)
+            throw new InvalidOperationException("Somente agendamentos confirmados podem ser concluídos.");
+
+        Status = StatusAgendamento.Concluido;
+        AtualizadoEm = DateTimeOffset.UtcNow;
+    }
 }
 
 public enum StatusAgendamento { Confirmado, Cancelado, Concluido }

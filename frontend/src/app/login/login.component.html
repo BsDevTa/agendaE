@@ -1,0 +1,56 @@
+<main class="login-page">
+  <section class="login-atmosphere" aria-label="AgendaE">
+    <div class="atmosphere-grid"></div>
+    <div class="atmosphere-copy">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div><strong>AgendaE</strong><small>gestão com presença</small></div>
+      </div>
+      <div class="welcome-copy">
+        <p class="eyebrow">Seu espaço, seu ritmo</p>
+        <h1>Um jeito mais bonito de cuidar do seu negócio.</h1>
+        <p>Organize sua rotina, acolha seus clientes e deixe o tempo trabalhar a seu favor.</p>
+      </div>
+      <div class="quiet-note"><span>✦</span><p>Feito para negócios que colocam experiência em primeiro lugar.</p></div>
+    </div>
+    <div class="sun-shape" aria-hidden="true"><span></span><span></span><span></span></div>
+  </section>
+
+  <section class="login-panel">
+    <div class="login-content">
+      <div class="mobile-brand brand-lockup">
+        <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div><strong>AgendaE</strong><small>gestão com presença</small></div>
+      </div>
+      <div class="login-heading">
+        <p class="eyebrow">Área administrativa</p>
+        <h2>Que bom ter você por aqui.</h2>
+        <p>Entre para acompanhar o seu espaço.</p>
+      </div>
+
+      <form (ngSubmit)="submit()" #loginForm="ngForm" novalidate>
+        <label for="email">E-mail
+          <input id="email" name="email" type="email" autocomplete="email" [(ngModel)]="email" placeholder="voce@empresa.com" required>
+        </label>
+        <label for="senha">Senha
+          <span class="input-with-action">
+            <input id="senha" name="senha" [type]="showPassword ? 'text' : 'password'" autocomplete="current-password" [(ngModel)]="senha" placeholder="Digite sua senha" required>
+            <button type="button" class="show-password" (click)="showPassword = !showPassword" [attr.aria-label]="showPassword ? 'Ocultar senha' : 'Mostrar senha'">{{ showPassword ? 'Ocultar' : 'Mostrar' }}</button>
+          </span>
+        </label>
+        <label for="tenantId">Identificador do espaço
+          <input id="tenantId" name="tenantId" type="text" autocomplete="organization" [(ngModel)]="tenantId" placeholder="Ex.: 00000000-0000-0000-0000-000000000000" required>
+        </label>
+
+        <p *ngIf="errorMessage" class="form-error" role="alert"><span aria-hidden="true">!</span>{{ errorMessage }}</p>
+        <button class="login-button" type="submit" [disabled]="isLoading || loginForm.invalid">
+          <span>{{ isLoading ? 'Entrando...' : 'Entrar no AgendaE' }}</span>
+          <span aria-hidden="true">→</span>
+        </button>
+      </form>
+
+      <div class="login-footer"><span>Ambiente seguro</span><i></i><span>Seus dados protegidos</span></div>
+    </div>
+    <div class="login-corner-note">AgendaE · Salvador, Bahia</div>
+  </section>
+</main>

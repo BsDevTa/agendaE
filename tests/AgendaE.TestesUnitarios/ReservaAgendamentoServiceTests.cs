@@ -136,6 +136,16 @@ public sealed class ReservaAgendamentoServiceTests
 
     private sealed class ServicoRepositorioFake(Servico? servico) : IServicoRepository
     {
+        public Task<IReadOnlyList<Servico>> ListarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Servico>>(servico is null ? [] : [servico]);
+
+        public Task<Servico?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(servico?.Id == id ? servico : null);
+
+        public Task AdicionarAsync(Servico servico, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task SalvarAlteracoesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
         public Task<Servico?> ObterAtivoAsync(Guid tenantId, Guid servicoId, CancellationToken cancellationToken = default) =>
             Task.FromResult(servico is { Ativo: true } && servico.TenantId == tenantId && servico.Id == servicoId ? servico : null);
     }
@@ -156,6 +166,12 @@ public sealed class ReservaAgendamentoServiceTests
     {
         public List<Agendamento> Adicionados { get; } = [];
         public bool Salvo { get; private set; }
+
+        public Task<IReadOnlyList<Agendamento>> ListarAsync(CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Agendamento>>(Adicionados);
+
+        public Task<Agendamento?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Adicionados.SingleOrDefault(x => x.Id == id));
 
         public Task<bool> ExisteConflitoAsync(Guid tenantId, Guid unidadeId, Guid profissionalId,
             DateTimeOffset inicio, DateTimeOffset fim, CancellationToken cancellationToken = default) => Task.FromResult(false);
