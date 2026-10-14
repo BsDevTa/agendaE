@@ -5,6 +5,7 @@ using AgendaE.Aplicacao.Servicos;
 using AgendaE.Infraestrutura.Persistencia;
 using AgendaE.Infraestrutura.Seguranca;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -33,6 +34,8 @@ if (!string.IsNullOrWhiteSpace(connectionString))
     builder.Services.AddScoped<IServicoRepository, ServicoRepository>();
     builder.Services.AddScoped<IDisponibilidadeAgenda, DisponibilidadeAgendaQuery>();
     builder.Services.AddScoped<IUsuarioAutenticacaoRepositorio, UsuarioAutenticacaoRepositorio>();
+    builder.Services.AddScoped<IRefreshTokenRepositorio, RefreshTokenRepositorio>();
+    builder.Services.AddScoped<ValidadorSessaoJwt>();
     builder.Services.AddScoped<IClienteRepository, ClienteRepository>();
     builder.Services.AddScoped<IProfissionalRepository, ProfissionalRepository>();
     builder.Services.AddScoped<IProfissionalUnidadeRepository, ProfissionalUnidadeRepository>();
@@ -78,6 +81,25 @@ builder.Services.AddAuthentication(options =>
         IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey)),
         ValidateLifetime = true,
         ClockSkew = TimeSpan.FromSeconds(30)
+    };
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<IAllowAnonymous>() is not null)
+                return;
+
+            try
+            {
+                var validador = context.HttpContext.RequestServices.GetRequiredService<ValidadorSessaoJwt>();
+                if (!await validador.ValidarAsync(context.Principal, context.HttpContext.RequestAborted))
+                    context.Fail("Sessão inválida.");
+            }
+            catch
+            {
+                context.Fail("Não foi possível validar a sessão.");
+            }
+        }
     };
 });
 builder.Services.AddAuthorization();

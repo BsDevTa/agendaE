@@ -4,6 +4,8 @@ using AgendaE.Dominio.Entidades;
 using AgendaE.Dominio.Enums;
 using AgendaE.Infraestrutura.Seguranca;
 using AgendaE.Infraestrutura.Persistencia;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 
 namespace AgendaE.TestesUnitarios;
@@ -54,6 +56,23 @@ public sealed class AutenticacaoAutorizacaoTests
     }
 
     [Fact]
+    public async Task Login_PersisteSomenteHashAssociadoAoUsuarioETenant()
+    {
+        var usuario = UsuarioComSenha();
+        var vinculo = new UsuarioTenant(TenantId, usuario.Id, PerfilSistema.Proprietario);
+        var repositorio = new RefreshTokenRepositorioFake();
+
+        var resultado = await CriarServico(usuario, vinculo, refreshTokens: repositorio).AutenticarAsync(usuario.Email, "senha", TenantId);
+
+        Assert.True(resultado.Sucesso);
+        Assert.Equal(usuario.Id, repositorio.UsuarioId);
+        Assert.Equal(TenantId, repositorio.TenantId);
+        Assert.NotEqual(resultado.RefreshToken, repositorio.TokenHash);
+        Assert.Equal(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resultado.RefreshToken!))), repositorio.TokenHash);
+        Assert.True(repositorio.ExpiraEm > DateTimeOffset.UtcNow);
+    }
+
+    [Fact]
     public async Task PoliticaPermissoes_ConcedeEAnegaPorPerfil()
     {
         Assert.True(PoliticaPermissoes.Tem(PerfilSistema.Recepcao, Permissoes.AgendaCriar));
@@ -101,8 +120,8 @@ public sealed class AutenticacaoAutorizacaoTests
         Assert.True(await autorizacao.TemPermissaoAsync(usuario.Id, TenantId, Permissoes.AgendaCriar));
     }
 
-    private static AuthenticationService CriarServico(Usuario usuario, UsuarioTenant? vinculo, bool tenantAtivo = true) =>
-        new(new RepositorioFake(usuario, vinculo, tenantAtivo), new BcryptHashSenha(), new TokenFake());
+    private static AuthenticationService CriarServico(Usuario usuario, UsuarioTenant? vinculo, bool tenantAtivo = true, RefreshTokenRepositorioFake? refreshTokens = null) =>
+        new(new RepositorioFake(usuario, vinculo, tenantAtivo), new BcryptHashSenha(), new TokenFake(), refreshTokens ?? new RefreshTokenRepositorioFake());
 
     private static AgendaEDbContext CriarDbContext(bool tenantAtivo)
     {
@@ -140,6 +159,28 @@ public sealed class AutenticacaoAutorizacaoTests
 
     private sealed class TokenFake : ITokenAutenticacao
     {
-        public TokenAutenticacao Gerar(Usuario usuario, UsuarioTenant vinculo) => new("access", DateTimeOffset.UtcNow.AddMinutes(10), "refresh");
+        public TokenAutenticacao Gerar(Usuario usuario, UsuarioTenant vinculo, Guid sessaoId) => new("access", DateTimeOffset.UtcNow.AddMinutes(10), "refresh", DateTimeOffset.UtcNow.AddDays(30));
+    }
+
+    private sealed class RefreshTokenRepositorioFake : IRefreshTokenRepositorio
+    {
+        public Guid UsuarioId { get; private set; }
+        public Guid TenantId { get; private set; }
+        public Guid SessaoId { get; private set; }
+        public string? TokenHash { get; private set; }
+        public DateTimeOffset ExpiraEm { get; private set; }
+        public Task SalvarAsync(Guid usuarioId, Guid tenantId, Guid sessaoId, string tokenHash, DateTimeOffset expiraEm, CancellationToken cancellationToken = default)
+        {
+            UsuarioId = usuarioId;
+            TenantId = tenantId;
+            SessaoId = sessaoId;
+            TokenHash = tokenHash;
+            ExpiraEm = expiraEm;
+            return Task.CompletedTask;
+        }
+        public Task<(Usuario Usuario, UsuarioTenant Vinculo, Guid SessaoId)?> ObterSessaoValidaAsync(string tokenHash, CancellationToken cancellationToken = default) => Task.FromResult<(Usuario, UsuarioTenant, Guid)?>(null);
+        public Task<bool> RotacionarAsync(string tokenHashAtual, string novoTokenHash, DateTimeOffset novaExpiracao, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> RevogarSessaoAsync(string tokenHash, CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> SessaoAtivaAsync(Guid sessaoId, Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default) => Task.FromResult(false);
     }
 }

@@ -47,6 +47,43 @@ public sealed class AuthController(IAuthenticationService authenticationService,
 
         return Ok(new LoginResponse(resultado.AccessToken!, resultado.RefreshToken!, resultado.ExpiraEm!.Value));
     }
+
+    [HttpPost("refresh")]
+    [AllowAnonymous]
+    [EnableRateLimiting("api")]
+    [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    public async Task<IActionResult> Refresh([FromBody] RefreshTokenRequest request, CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(new ValidationProblemDetails(ModelState));
+
+        var resultado = await authenticationService.RenovarAsync(request.RefreshToken, cancellationToken);
+        if (!resultado.Sucesso)
+            return Unauthorized(new ProblemDetails
+            {
+                Status = StatusCodes.Status401Unauthorized,
+                Title = "Refresh token inválido.",
+                Detail = "Não foi possível renovar a sessão."
+            });
+
+        return Ok(new LoginResponse(resultado.AccessToken!, resultado.RefreshToken!, resultado.ExpiraEm!.Value));
+    }
+
+    [HttpPost("revoke")]
+    [AllowAnonymous]
+    [EnableRateLimiting("api")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> Revoke([FromBody] RefreshTokenRequest request, CancellationToken cancellationToken)
+    {
+        if (!ModelState.IsValid)
+            return BadRequest(new ValidationProblemDetails(ModelState));
+
+        await authenticationService.RevogarAsync(request.RefreshToken, cancellationToken);
+        return NoContent();
+    }
 }
 
 public sealed class LoginRequest : IValidatableObject
@@ -69,5 +106,18 @@ public sealed class LoginRequest : IValidatableObject
 }
 
 public sealed record LoginResponse(string AccessToken, string RefreshToken, DateTimeOffset ExpiraEm);
+
+public sealed class RefreshTokenRequest : IValidatableObject
+{
+    [Required]
+    [StringLength(256, MinimumLength = 32)]
+    public string RefreshToken { get; init; } = string.Empty;
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (string.IsNullOrWhiteSpace(RefreshToken))
+            yield return new ValidationResult("O refresh token é obrigatório.", [nameof(RefreshToken)]);
+    }
+}
 
 public sealed record AuthContextResponse(Guid? UsuarioId, Guid? TenantId, Guid? UnidadeId, bool Autenticado);

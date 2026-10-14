@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using System.Net.Http.Json;
 using AgendaE.Api.Controllers;
 using AgendaE.Aplicacao.Abstracoes;
@@ -50,6 +52,128 @@ public sealed class MySqlAgendaIntegrationTests
         Assert.Equal(fixture.TenantId, context.TenantId);
         Assert.Null(context.UnidadeId);
         Assert.True(context.Autenticado);
+    }
+
+    [Fact]
+    public async Task RefreshToken_LoginRotacionaUmaVezERevogaSomenteASessaoApresentada_NoMySqlReal()
+    {
+        await using var fixture = await MySqlAuthHttpFixture.CriarAsync(incluirClientes: true);
+        await using var api = await ApiProcess.IniciarAsync(fixture.ConnectionString);
+        using var client = new HttpClient { BaseAddress = api.Address };
+
+        var loginA = await FazerLoginAsync(client, fixture);
+        var loginB = await FazerLoginAsync(client, fixture);
+        var loginTenantB = await FazerLoginAsync(client, fixture, tenantB: true);
+        await using (var db = fixture.CriarDbContext())
+        {
+            var hashLoginA = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(loginA.RefreshToken)));
+            var tokenPersistido = await db.RefreshTokens.SingleAsync(x => x.UsuarioId == fixture.UsuarioId && x.TokenHash == hashLoginA);
+            Assert.NotEqual(loginA.RefreshToken, tokenPersistido.TokenHash);
+            Assert.Equal(fixture.TenantId, tokenPersistido.TenantId);
+        }
+
+        var refreshA = await client.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = loginA.RefreshToken });
+        Assert.Equal(HttpStatusCode.OK, refreshA.StatusCode);
+        var renovadoA = await refreshA.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(renovadoA);
+        Assert.NotEqual(loginA.RefreshToken, renovadoA.RefreshToken);
+        await using (var db = fixture.CriarDbContext())
+        {
+            var hashLoginA = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(loginA.RefreshToken)));
+            var hashRenovadoA = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(renovadoA.RefreshToken)));
+            var sessaoLogin = await db.RefreshTokens.SingleAsync(x => x.TokenHash == hashLoginA);
+            var sessaoRenovada = await db.RefreshTokens.SingleAsync(x => x.TokenHash == hashRenovadoA);
+            Assert.Equal(sessaoLogin.SessaoId, sessaoRenovada.SessaoId);
+        }
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", renovadoA.AccessToken);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = null;
+
+        var reuse = await client.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = loginA.RefreshToken });
+        Assert.Equal(HttpStatusCode.Unauthorized, reuse.StatusCode);
+
+        var revoke = await client.PostAsJsonAsync("/api/v1/auth/revoke", new { refreshToken = renovadoA.RefreshToken });
+        Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = renovadoA.RefreshToken })).StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginA.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", renovadoA.AccessToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+
+        var refreshB = await client.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = loginB.RefreshToken });
+        Assert.Equal(HttpStatusCode.OK, refreshB.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginB.AccessToken);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginTenantB.AccessToken);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/v1/auth/me")).StatusCode);
+    }
+
+    [Fact]
+    public async Task RefreshToken_DuasRenovacoesConcorrentesAceitamSomenteUma_NoMySqlReal()
+    {
+        await using var fixture = await MySqlAuthHttpFixture.CriarAsync();
+        await using var api = await ApiProcess.IniciarAsync(fixture.ConnectionString);
+        using var clientA = new HttpClient { BaseAddress = api.Address };
+        using var clientB = new HttpClient { BaseAddress = api.Address };
+        var login = await FazerLoginAsync(clientA, fixture);
+
+        var respostas = await Task.WhenAll(
+            clientA.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = login.RefreshToken }),
+            clientB.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = login.RefreshToken }));
+
+        Assert.Single(respostas, response => response.StatusCode == HttpStatusCode.OK);
+        Assert.Single(respostas, response => response.StatusCode == HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task RefreshToken_RejeitaUsuarioVinculoETenantInativos_NoMySqlReal()
+    {
+        await using var fixture = await MySqlAuthHttpFixture.CriarAsync();
+        await using var api = await ApiProcess.IniciarAsync(fixture.ConnectionString);
+        using var client = new HttpClient { BaseAddress = api.Address };
+        var login = await FazerLoginAsync(client, fixture);
+
+        await using (var db = fixture.CriarDbContext())
+        {
+            await db.Usuarios.Where(x => x.Id == fixture.UsuarioId)
+                .ExecuteUpdateAsync(update => update.SetProperty(x => x.Ativo, false));
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = login.RefreshToken })).StatusCode);
+
+        await using (var db = fixture.CriarDbContext())
+        {
+            await db.Usuarios.Where(x => x.Id == fixture.UsuarioId)
+                .ExecuteUpdateAsync(update => update.SetProperty(x => x.Ativo, true));
+            await db.UsuariosTenants.IgnoreQueryFilters().Where(x => x.UsuarioId == fixture.UsuarioId && x.TenantId == fixture.TenantId)
+                .ExecuteUpdateAsync(update => update.SetProperty(x => x.Ativo, false));
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = login.RefreshToken })).StatusCode);
+
+        await using (var db = fixture.CriarDbContext())
+        {
+            await db.UsuariosTenants.IgnoreQueryFilters().Where(x => x.UsuarioId == fixture.UsuarioId && x.TenantId == fixture.TenantId)
+                .ExecuteUpdateAsync(update => update.SetProperty(x => x.Ativo, true));
+            await db.Tenants.Where(x => x.Id == fixture.TenantId)
+                .ExecuteUpdateAsync(update => update.SetProperty(x => x.Ativo, false));
+        }
+        Assert.Equal(HttpStatusCode.Unauthorized,
+            (await client.PostAsJsonAsync("/api/v1/auth/refresh", new { refreshToken = login.RefreshToken })).StatusCode);
+    }
+
+    private static async Task<LoginResponse> FazerLoginAsync(HttpClient client, MySqlAuthHttpFixture fixture, bool tenantB = false)
+    {
+        var resposta = await client.PostAsJsonAsync("/api/v1/auth/login", new
+        {
+            email = tenantB ? fixture.EmailTenantB : fixture.Email,
+            senha = tenantB ? fixture.SenhaTenantB : fixture.Senha,
+            tenantId = tenantB ? fixture.TenantBId : fixture.TenantId
+        });
+        Assert.Equal(HttpStatusCode.OK, resposta.StatusCode);
+        return (await resposta.Content.ReadFromJsonAsync<LoginResponse>())!;
     }
 
     [Fact]
@@ -593,7 +717,11 @@ public sealed class MySqlAgendaIntegrationTests
             if (incluirClientes || incluirServicos || incluirProfissionais)
             {
                 var tenantB = new Tenant("Tenant B de integração", $"http-b-{Guid.NewGuid():N}", TipoNegocio.SalaoBeleza, "UTC");
-                var usuarioB = new Usuario($"http-b-{Guid.NewGuid():N}@agendae.test", "Usuário B");
+                EmailTenantB = $"http-b-{Guid.NewGuid():N}@agendae.test";
+                SenhaTenantB = $"Senha-{Guid.NewGuid():N}!";
+                var usuarioB = new Usuario(EmailTenantB, "Usuário B");
+                typeof(Usuario).GetProperty(nameof(Usuario.SenhaHash))!
+                    .SetValue(usuarioB, new BcryptHashSenha().Gerar(SenhaTenantB));
                 var usuarioTenantB = new UsuarioTenant(tenantB.Id, usuarioB.Id, PerfilSistema.Proprietario);
                 TenantBId = tenantB.Id;
                 UsuarioTenantBId = usuarioB.Id;
@@ -629,6 +757,8 @@ public sealed class MySqlAgendaIntegrationTests
             {
                 TenantBId = Guid.Empty;
                 UsuarioTenantBId = Guid.Empty;
+                EmailTenantB = string.Empty;
+                SenhaTenantB = string.Empty;
             }
             DadosIniciais = dadosTenantA;
             DadosIniciaisTenantB = dadosTenantB;
@@ -652,6 +782,8 @@ public sealed class MySqlAgendaIntegrationTests
         public Guid UnidadeTenantBId { get; }
         public string Email { get; }
         public string Senha { get; }
+        public string EmailTenantB { get; }
+        public string SenhaTenantB { get; }
         public DateTimeOffset ProximoInicio { get; }
         public DayOfWeek DiaSemanaDisponivel { get; }
         public string ConnectionString { get; }
@@ -673,6 +805,8 @@ public sealed class MySqlAgendaIntegrationTests
                 var migrations = await db.Database.GetAppliedMigrationsAsync();
                 if (!migrations.Any(x => x.EndsWith("_CriacaoInicial", StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("O banco de integração ainda não tem CriacaoInicial aplicada.");
+                if (!migrations.Any(x => x.EndsWith("_PersistenciaRefreshTokens", StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("O banco de integração ainda não tem PersistenciaRefreshTokens aplicada. Aplique a migration manualmente antes dos testes MySQL de autenticação.");
 
                 db.AddRange(fixture.DadosIniciais);
                 await db.SaveChangesAsync();
@@ -717,6 +851,7 @@ public sealed class MySqlAgendaIntegrationTests
             if (_seededTenantB)
             {
                 await using var dbTenantB = CriarDbContextTenantB();
+                await dbTenantB.RefreshTokens.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
                 await dbTenantB.DisponibilidadesProfissionais.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
                 await dbTenantB.BloqueiosAgenda.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
                 await dbTenantB.IndisponibilidadesProfissionais.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
@@ -746,6 +881,7 @@ public sealed class MySqlAgendaIntegrationTests
                 await db.Profissionais.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.Unidades.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.Estabelecimentos.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
+                await db.RefreshTokens.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.UsuariosTenants.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.Usuarios.Where(x => x.Id == UsuarioId).ExecuteDeleteAsync();
                 await db.Tenants.Where(x => x.Id == TenantId).ExecuteDeleteAsync();
@@ -794,7 +930,8 @@ public sealed class MySqlAgendaIntegrationTests
             start.ArgumentList.Add("--no-launch-profile");
             start.ArgumentList.Add("--project");
             start.ArgumentList.Add(project);
-            start.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+            // Integration tests must never apply pending migrations through the API development seeder.
+            start.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
             start.Environment["ASPNETCORE_URLS"] = address.ToString();
             start.Environment["ConnectionStrings__AgendaE"] = connectionString;
             start.Environment["Authentication__Jwt__Key"] = "agendae-integration-test-signing-key-at-least-32-bytes";
@@ -988,6 +1125,7 @@ public sealed class MySqlAgendaIntegrationTests
         private async Task ValidarBancoAsync()
         {
             await using var db = CriarDbContext();
+            await db.RefreshTokens.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
             var connection = db.Database.GetDbConnection();
             try
             {
@@ -1010,6 +1148,8 @@ public sealed class MySqlAgendaIntegrationTests
             var migrations = await db.Database.GetAppliedMigrationsAsync();
             if (!migrations.Any(x => x.EndsWith("_CriacaoInicial", StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("O banco de integração ainda não tem CriacaoInicial aplicada.");
+            if (!migrations.Any(x => x.EndsWith("_PersistenciaRefreshTokens", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("O banco de integração ainda não tem PersistenciaRefreshTokens aplicada. Aplique a migration manualmente antes dos testes MySQL de autenticação.");
         }
 
         private static string ObterConnectionString()
@@ -1080,6 +1220,7 @@ public sealed class MySqlAgendaIntegrationTests
             await db.ModulosTenants.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
             await db.ProfissionaisUnidades.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
             await db.Profissionais.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
+            await db.RefreshTokens.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
             await db.UsuariosTenants.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
             await db.Clientes.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
             await db.Servicos.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();

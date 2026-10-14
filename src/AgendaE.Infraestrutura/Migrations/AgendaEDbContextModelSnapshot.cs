@@ -175,11 +175,11 @@ namespace AgendaE.Infraestrutura.Migrations
                     b.Property<int>("DiaSemana")
                         .HasColumnType("int");
 
-                    b.Property<TimeOnly>("Fim")
-                        .HasColumnType("time");
+                    b.Property<TimeSpan>("Fim")
+                        .HasColumnType("time(6)");
 
-                    b.Property<TimeOnly>("Inicio")
-                        .HasColumnType("time");
+                    b.Property<TimeSpan>("Inicio")
+                        .HasColumnType("time(6)");
 
                     b.Property<Guid>("ProfissionalId")
                         .HasColumnType("char(36)");
@@ -301,11 +301,11 @@ namespace AgendaE.Infraestrutura.Migrations
                     b.Property<bool>("Fechada")
                         .HasColumnType("tinyint(1)");
 
-                    b.Property<TimeOnly?>("Fim")
-                        .HasColumnType("time");
+                    b.Property<TimeSpan?>("Fim")
+                        .HasColumnType("time(6)");
 
-                    b.Property<TimeOnly?>("Inicio")
-                        .HasColumnType("time");
+                    b.Property<TimeSpan?>("Inicio")
+                        .HasColumnType("time(6)");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("char(36)");
@@ -340,11 +340,11 @@ namespace AgendaE.Infraestrutura.Migrations
                     b.Property<int>("DiaSemana")
                         .HasColumnType("int");
 
-                    b.Property<TimeOnly>("Fim")
-                        .HasColumnType("time");
+                    b.Property<TimeSpan>("Fim")
+                        .HasColumnType("time(6)");
 
-                    b.Property<TimeOnly>("Inicio")
-                        .HasColumnType("time");
+                    b.Property<TimeSpan>("Inicio")
+                        .HasColumnType("time(6)");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("char(36)");
@@ -547,6 +547,53 @@ namespace AgendaE.Infraestrutura.Migrations
                     b.HasIndex("TenantId", "UnidadeId");
 
                     b.ToTable("ProfissionaisUnidades");
+                });
+
+            modelBuilder.Entity("AgendaE.Dominio.Entidades.RefreshToken", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTimeOffset?>("AtualizadoEm")
+                        .HasColumnType("datetime");
+
+                    b.Property<DateTimeOffset?>("ConsumidoEm")
+                        .HasColumnType("datetime");
+
+                    b.Property<DateTimeOffset>("CriadoEm")
+                        .HasColumnType("datetime");
+
+                    b.Property<DateTimeOffset>("ExpiraEm")
+                        .HasColumnType("datetime");
+
+                    b.Property<DateTimeOffset?>("RevogadoEm")
+                        .HasColumnType("datetime");
+
+                    b.Property<Guid>("SessaoId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("char(36)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "UsuarioId");
+
+                    b.HasIndex("SessaoId", "ConsumidoEm", "RevogadoEm");
+
+                    b.ToTable("RefreshTokens");
                 });
 
             modelBuilder.Entity("AgendaE.Dominio.Entidades.Servico", b =>
@@ -973,6 +1020,16 @@ namespace AgendaE.Infraestrutura.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId", "UnidadeId")
                         .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("AgendaE.Dominio.Entidades.RefreshToken", b =>
+                {
+                    b.HasOne("AgendaE.Dominio.Entidades.UsuarioTenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UsuarioId")
+                        .HasPrincipalKey("TenantId", "UsuarioId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -26,6 +26,34 @@ public sealed class AuthControllerTests
     }
 
     [Fact]
+    public async Task RefreshValido_RetornaNovoParDeTokens()
+    {
+        var expiraEm = DateTimeOffset.UtcNow.AddMinutes(15);
+        var service = new AuthenticationServiceFake(new(true, "access-novo", "refresh-novo", expiraEm));
+        var controller = new AuthController(service, new TenantContextFake());
+
+        var result = await controller.Refresh(new RefreshTokenRequest { RefreshToken = "refresh-anterior-com-tamanho-valido-123456" }, CancellationToken.None);
+
+        var response = Assert.IsType<LoginResponse>(Assert.IsType<OkObjectResult>(result).Value);
+        Assert.Equal("access-novo", response.AccessToken);
+        Assert.Equal("refresh-novo", response.RefreshToken);
+        Assert.Equal(expiraEm, response.ExpiraEm);
+        Assert.Equal("refresh-anterior-com-tamanho-valido-123456", service.ReceivedRefreshToken);
+    }
+
+    [Fact]
+    public async Task RevokeValido_Retorna204()
+    {
+        var service = new AuthenticationServiceFake(new(false));
+        var controller = new AuthController(service, new TenantContextFake());
+
+        var result = await controller.Revoke(new RefreshTokenRequest { RefreshToken = "refresh-token-valido-12345678901234567890" }, CancellationToken.None);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.Equal("refresh-token-valido-12345678901234567890", service.ReceivedRefreshToken);
+    }
+
+    [Fact]
     public async Task CredenciaisInvalidas_Retornam401ComMensagemGenerica()
     {
         var service = new AuthenticationServiceFake(new(false));
@@ -114,11 +142,24 @@ public sealed class AuthControllerTests
     private sealed class AuthenticationServiceFake(ResultadoAutenticacao result) : IAuthenticationService
     {
         public (string Email, string Senha, Guid TenantId)? ReceivedArguments { get; private set; }
+        public string? ReceivedRefreshToken { get; private set; }
 
         public Task<ResultadoAutenticacao> AutenticarAsync(string email, string senha, Guid tenantId, CancellationToken cancellationToken = default)
         {
             ReceivedArguments = (email, senha, tenantId);
             return Task.FromResult(result);
+        }
+
+        public Task<ResultadoAutenticacao> RenovarAsync(string refreshToken, CancellationToken cancellationToken = default)
+        {
+            ReceivedRefreshToken = refreshToken;
+            return Task.FromResult(result);
+        }
+
+        public Task<bool> RevogarAsync(string refreshToken, CancellationToken cancellationToken = default)
+        {
+            ReceivedRefreshToken = refreshToken;
+            return Task.FromResult(true);
         }
     }
 

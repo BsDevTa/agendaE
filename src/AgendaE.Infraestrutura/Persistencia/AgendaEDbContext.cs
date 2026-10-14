@@ -10,6 +10,7 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<Usuario> Usuarios => Set<Usuario>();
     public DbSet<UsuarioTenant> UsuariosTenants => Set<UsuarioTenant>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Estabelecimento> Estabelecimentos => Set<Estabelecimento>();
     public DbSet<Unidade> Unidades => Set<Unidade>();
     public DbSet<Cliente> Clientes => Set<Cliente>();
@@ -54,6 +55,18 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
             entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne(x => x.Usuario).WithMany().HasForeignKey(x => x.UsuarioId).OnDelete(DeleteBehavior.Restrict);
             entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+        });
+        modelBuilder.Entity<RefreshToken>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(x => x.TokenHash).IsUnique();
+            entity.HasIndex(x => new { x.SessaoId, x.ConsumidoEm, x.RevogadoEm });
+            entity.HasIndex(x => new { x.TenantId, x.UsuarioId });
+            entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+            entity.HasOne<UsuarioTenant>().WithMany()
+                .HasForeignKey(x => new { x.TenantId, x.UsuarioId })
+                .HasPrincipalKey(x => new { x.TenantId, x.UsuarioId }).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<Estabelecimento>(entity =>
         {
@@ -253,13 +266,14 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
         var tenantId = tenantContext.TenantId;
         foreach (var entry in ChangeTracker.Entries<ITenantEntity>())
         {
-            if (entry.State == EntityState.Added && (tenantId is null || entry.Entity.TenantId != tenantId.Value))
+            var refreshToken = entry.Entity is RefreshToken;
+            if (entry.State == EntityState.Added && !refreshToken && (tenantId is null || entry.Entity.TenantId != tenantId.Value))
                 throw new InvalidOperationException("A entidade deve pertencer ao tenant autenticado.");
             if (entry.State == EntityState.Modified && entry.Property(nameof(ITenantEntity.TenantId)).IsModified)
                 throw new InvalidOperationException("TenantId não pode ser alterado.");
-            if (entry.State == EntityState.Modified && (tenantId is null || entry.Entity.TenantId != tenantId.Value))
+            if (entry.State == EntityState.Modified && !refreshToken && (tenantId is null || entry.Entity.TenantId != tenantId.Value))
                 throw new InvalidOperationException("Não é permitido atualizar dados de outro tenant.");
-            if (entry.State == EntityState.Deleted && (tenantId is null || entry.Entity.TenantId != tenantId.Value))
+            if (entry.State == EntityState.Deleted && !refreshToken && (tenantId is null || entry.Entity.TenantId != tenantId.Value))
                 throw new InvalidOperationException("Não é permitido remover dados de outro tenant.");
         }
     }
@@ -272,7 +286,10 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
             if (entry.State == EntityState.Added && tenantId.HasValue && entry.Entity.Id != tenantId.Value)
                 throw new InvalidOperationException("Tenant não corresponde ao contexto autenticado.");
         }
-        if (tenantId is null && ChangeTracker.Entries().Any(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+        var alteracoes = ChangeTracker.Entries()
+            .Where(entry => entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .ToArray();
+        if (tenantId is null && alteracoes.Any(entry => entry.Entity is not RefreshToken))
             throw new InvalidOperationException("Contexto de tenant obrigatório para gravar alterações.");
     }
 }
