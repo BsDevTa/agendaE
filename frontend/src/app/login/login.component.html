@@ -23,9 +23,9 @@
         <div><strong>AgendaE</strong><small>gestão com presença</small></div>
       </div>
       <div class="login-heading">
-        <p class="eyebrow">Área administrativa</p>
-        <h2>Que bom ter você por aqui.</h2>
-        <p>Entre para acompanhar o seu espaço.</p>
+        <p class="eyebrow">{{ isClienteFlow ? 'Área do cliente' : 'Área administrativa' }}</p>
+        <h2>{{ isClienteFlow ? 'Vamos encontrar seu próximo horário.' : 'Que bom ter você por aqui.' }}</h2>
+        <p>{{ isClienteFlow ? 'Entre para consultar a agenda e cuidar dos seus agendamentos.' : 'Entre para acompanhar o seu espaço.' }}</p>
       </div>
 
       <form (ngSubmit)="submit()" #loginForm="ngForm" novalidate>
@@ -48,6 +48,8 @@
           <span aria-hidden="true">→</span>
         </button>
       </form>
+
+      <a class="customer-entry" routerLink="/cliente/agenda">É cliente? Acesse seus agendamentos <span aria-hidden="true">→</span></a>
 
       <div class="login-footer"><span>Ambiente seguro</span><i></i><span>Seus dados protegidos</span></div>
     </div>

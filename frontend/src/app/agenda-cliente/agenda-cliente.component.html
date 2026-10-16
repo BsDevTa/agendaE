@@ -1,0 +1,102 @@
+<main class="customer-page">
+  <header class="customer-topbar">
+    <a class="brand-lockup" routerLink="/cliente/agenda" aria-label="AgendaE, início do autoatendimento">
+      <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span><strong>AgendaE</strong><small>área do cliente</small></span>
+    </a>
+    <div class="customer-account">
+      <span>{{ auth.session()?.email }}</span>
+      <button type="button" class="quiet-button" (click)="sair()">Sair</button>
+    </div>
+  </header>
+
+  <section class="customer-hero">
+    <div>
+      <p class="eyebrow">Seu tempo, bem cuidado</p>
+      <h1>Agende seu próximo momento.</h1>
+      <p>Escolha o serviço, a unidade e um horário que funciona para você.</p>
+    </div>
+    <div class="hero-mark" aria-hidden="true">◷</div>
+  </section>
+
+  <p class="feedback success" *ngIf="mensagemSucesso" role="status">{{ mensagemSucesso }}</p>
+
+  <section class="booking-panel" aria-labelledby="booking-title">
+    <div class="section-heading">
+      <div><p class="eyebrow">Nova reserva</p><h2 id="booking-title">Escolha seu atendimento</h2></div>
+      <span class="step-note">1 serviço · 1 unidade · 1 horário</span>
+    </div>
+
+    <div class="state-card" *ngIf="carregandoCatalogos" aria-live="polite"><span class="loader"></span><strong>Carregando opções</strong><span>Buscando serviços e unidades disponíveis.</span></div>
+    <div class="state-card error" *ngIf="!carregandoCatalogos && erroCatalogo" role="alert"><strong>{{ erroCatalogo }}</strong><button type="button" class="text-button" (click)="carregarCatalogos()">Tentar novamente →</button></div>
+    <div class="state-card" *ngIf="!carregandoCatalogos && !erroCatalogo && (!servicos.length || !unidades.length)">
+      <strong>Não há opções para agendar agora.</strong><span>Quando houver serviços e unidades disponíveis, eles aparecerão aqui.</span>
+    </div>
+
+    <ng-container *ngIf="!carregandoCatalogos && !erroCatalogo && servicos.length && unidades.length">
+      <div class="booking-fields">
+        <label for="servico">Serviço
+          <select id="servico" name="servico" [(ngModel)]="servicoId" (ngModelChange)="aoMudarServico()">
+            <option value="">Selecione um serviço</option>
+            <option *ngFor="let servico of servicos" [value]="servico.id">{{ servico.nome }} · {{ servico.duracaoMinutos }} min · {{ servico.preco | currency:'BRL' }}</option>
+          </select>
+        </label>
+        <label for="unidade">Unidade
+          <select id="unidade" name="unidade" [(ngModel)]="unidadeId" (ngModelChange)="aoMudarUnidade()">
+            <option value="">Selecione uma unidade</option>
+            <option *ngFor="let unidade of unidades" [value]="unidade.id">{{ unidade.nome }}</option>
+          </select>
+        </label>
+        <label for="profissional">Profissional
+          <select id="profissional" name="profissional" [(ngModel)]="profissionalId" (ngModelChange)="aoMudarProfissional()" [disabled]="!unidadeId || carregandoProfissionais || !profissionais.length">
+            <option value="">{{ carregandoProfissionais ? 'Carregando…' : 'Selecione um profissional' }}</option>
+            <option *ngFor="let profissional of profissionais" [value]="profissional.id">{{ profissional.nome }}</option>
+          </select>
+        </label>
+        <label for="data">Data
+          <input id="data" name="data" type="date" [min]="dataLocalAtual()" [(ngModel)]="data" (ngModelChange)="aoMudarData()">
+        </label>
+      </div>
+
+      <p class="inline-error" *ngIf="erroProfissionais" role="alert">{{ erroProfissionais }}</p>
+      <p class="inline-hint" *ngIf="unidadeId && !carregandoProfissionais && !erroProfissionais && !profissionais.length">Nenhum profissional está disponível nesta unidade.</p>
+
+      <div class="slot-area" *ngIf="servicoId && unidadeId && profissionalId && data">
+        <div class="slot-heading"><div><h3>Horários disponíveis</h3><span *ngIf="unidadeSelecionada">Horários locais · {{ unidadeSelecionada.fusoHorario }}</span></div><button type="button" class="text-button" (click)="carregarHorarios()" [disabled]="carregandoHorarios">Atualizar</button></div>
+        <div class="state-card compact" *ngIf="carregandoHorarios" aria-live="polite"><span class="loader"></span><strong>Consultando a agenda</strong></div>
+        <p class="inline-error" *ngIf="!carregandoHorarios && erroHorarios" role="alert">{{ erroHorarios }}</p>
+        <div class="slot-list" *ngIf="!carregandoHorarios && !erroHorarios && horarios.length">
+          <button *ngFor="let horario of horarios" type="button" class="slot-button" [class.selected]="horarioInicio === horario.inicio" [attr.aria-pressed]="horarioInicio === horario.inicio" (click)="horarioInicio = horario.inicio">
+            {{ formatarDataHora(horario.inicio) }}
+          </button>
+        </div>
+        <p class="empty-copy" *ngIf="!carregandoHorarios && !erroHorarios && !horarios.length">Não há horários disponíveis nessa data. Escolha outro dia e consulte novamente.</p>
+        <p class="inline-error" *ngIf="erroReserva" role="alert">{{ erroReserva }}</p>
+        <button type="button" class="primary-button" (click)="reservar()" [disabled]="!horarioSelecionado || criandoAgendamento">
+          {{ criandoAgendamento ? 'Confirmando…' : 'Confirmar agendamento' }}
+          <span aria-hidden="true">→</span>
+        </button>
+      </div>
+      <p class="selection-hint" *ngIf="!(servicoId && unidadeId && profissionalId && data)">Selecione serviço, unidade, profissional e data para consultar os horários reais da agenda.</p>
+    </ng-container>
+  </section>
+
+  <section class="appointments-section" aria-labelledby="appointments-title">
+    <div class="section-heading">
+      <div><p class="eyebrow">Sua agenda</p><h2 id="appointments-title">Meus agendamentos</h2></div>
+      <button type="button" class="text-button" (click)="carregarAgendamentos()" [disabled]="carregandoAgendamentos">Atualizar lista</button>
+    </div>
+    <div class="state-card" *ngIf="carregandoAgendamentos" aria-live="polite"><span class="loader"></span><strong>Carregando seus agendamentos</strong></div>
+    <div class="state-card error" *ngIf="!carregandoAgendamentos && erroAgendamentos" role="alert"><strong>{{ erroAgendamentos }}</strong><button type="button" class="text-button" (click)="carregarAgendamentos()">Tentar novamente →</button></div>
+    <div class="state-card" *ngIf="!carregandoAgendamentos && !erroAgendamentos && !agendamentos.length"><strong>Você ainda não tem agendamentos.</strong><span>Quando confirmar uma reserva, ela aparecerá nesta lista.</span></div>
+
+    <div class="appointment-list" *ngIf="!carregandoAgendamentos && !erroAgendamentos && agendamentos.length">
+      <article class="appointment-card" *ngFor="let agendamento of agendamentos">
+        <div class="appointment-date"><span aria-hidden="true">◷</span><div><strong>{{ formatarDataHora(agendamento.inicio) }}</strong><small>até {{ formatarDataHora(agendamento.fim) }}</small></div></div>
+        <div class="appointment-detail"><strong>{{ agendamento.servico || 'Atendimento' }}</strong><span>{{ agendamento.unidade || 'Unidade' }}<ng-container *ngIf="agendamento.profissional"> · {{ agendamento.profissional }}</ng-container></span></div>
+        <span class="status-badge" [class.cancelled]="agendamento.status === 1" [class.completed]="agendamento.status === 2">{{ nomeStatus(agendamento.status) }}</span>
+        <button *ngIf="agendamento.status === 0" type="button" class="cancel-button" (click)="cancelar(agendamento)" [disabled]="cancelandoId !== null">{{ cancelandoId === agendamento.id ? 'Cancelando…' : 'Cancelar' }}</button>
+      </article>
+    </div>
+  </section>
+</main>

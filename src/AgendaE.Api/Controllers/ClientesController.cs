@@ -111,6 +111,7 @@ public sealed class ClientesController(
         cliente.Telefone,
         cliente.Documento,
         cliente.Ativo,
+        cliente.UsuarioId.HasValue,
         cliente.CriadoEm,
         cliente.AtualizadoEm);
 }
@@ -138,5 +139,6 @@ public sealed record ClienteResponse(
     string? Telefone,
     string? Documento,
     bool Ativo,
+    bool ContaVinculada,
     DateTimeOffset CriadoEm,
     DateTimeOffset? AtualizadoEm);

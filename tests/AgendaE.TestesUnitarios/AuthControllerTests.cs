@@ -1,5 +1,6 @@
 using AgendaE.Api.Controllers;
 using AgendaE.Aplicacao.Abstracoes;
+using AgendaE.Dominio.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -78,32 +79,34 @@ public sealed class AuthControllerTests
     }
 
     [Fact]
-    public void Me_RetornaUsuarioTenantUnidadeEAutenticacaoDoContexto()
+    public async Task Me_RetornaIdentidadeDoRepositorioAssociadaAoContextoAutenticado()
     {
         var usuarioId = Guid.NewGuid();
         var unidadeId = Guid.NewGuid();
         var context = new TenantContextFake(usuarioId, TenantId, unidadeId, true);
-        var controller = new AuthController(new AuthenticationServiceFake(new(false)), context);
+        var service = new AuthenticationServiceFake(new(false), new("Tauan Teste", "Barbearia Teste", TipoNegocio.Barbearia));
+        var controller = new AuthController(service, context);
 
-        var result = Assert.IsType<OkObjectResult>(controller.Me().Result);
+        var result = Assert.IsType<OkObjectResult>(await controller.Me(CancellationToken.None));
         var response = Assert.IsType<AuthContextResponse>(result.Value);
 
         Assert.Equal(usuarioId, response.UsuarioId);
         Assert.Equal(TenantId, response.TenantId);
         Assert.Equal(unidadeId, response.UnidadeId);
         Assert.True(response.Autenticado);
+        Assert.Equal("Tauan Teste", response.NomeUsuario);
+        Assert.Equal("Barbearia Teste", response.NomeTenant);
+        Assert.Equal(nameof(TipoNegocio.Barbearia), response.TipoNegocio);
+        Assert.Equal((usuarioId, TenantId), service.ReceivedIdentityIds);
     }
 
     [Fact]
-    public void Me_RetornaUnidadeNulaQuandoContextoNaoPossuiUnidade()
+    public async Task Me_Retorna401QuandoContextoNaoPossuiIdentidadeAutenticada()
     {
-        var context = new TenantContextFake(Guid.NewGuid(), TenantId, null, true);
+        var context = new TenantContextFake(null, TenantId, null, true);
         var controller = new AuthController(new AuthenticationServiceFake(new(false)), context);
 
-        var response = Assert.IsType<AuthContextResponse>(Assert.IsType<OkObjectResult>(controller.Me().Result).Value);
-
-        Assert.Null(response.UnidadeId);
-        Assert.True(response.Autenticado);
+        Assert.IsType<UnauthorizedResult>(await controller.Me(CancellationToken.None));
     }
 
     [Fact]
@@ -139,10 +142,19 @@ public sealed class AuthControllerTests
         TenantId = TenantId
     };
 
-    private sealed class AuthenticationServiceFake(ResultadoAutenticacao result) : IAuthenticationService
+    private sealed class AuthenticationServiceFake(
+        ResultadoAutenticacao result,
+        DadosIdentidadeAutenticada? identidade = null) : IAuthenticationService
     {
         public (string Email, string Senha, Guid TenantId)? ReceivedArguments { get; private set; }
         public string? ReceivedRefreshToken { get; private set; }
+        public (Guid UsuarioId, Guid TenantId)? ReceivedIdentityIds { get; private set; }
+
+        public Task<DadosIdentidadeAutenticada?> ObterIdentidadeAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default)
+        {
+            ReceivedIdentityIds = (usuarioId, tenantId);
+            return Task.FromResult(identidade);
+        }
 
         public Task<ResultadoAutenticacao> AutenticarAsync(string email, string senha, Guid tenantId, CancellationToken cancellationToken = default)
         {

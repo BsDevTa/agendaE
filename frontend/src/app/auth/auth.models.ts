@@ -10,11 +10,18 @@ export interface LoginResponse {
   expiraEm: string;
 }
 
+export interface RefreshTokenRequest {
+  refreshToken: string;
+}
+
 export interface AuthContextResponse {
   usuarioId: string | null;
   tenantId: string | null;
   unidadeId: string | null;
   autenticado: boolean;
+  nomeUsuario: string;
+  nomeTenant: string;
+  tipoNegocio: string;
 }
 
 export interface AuthSession {

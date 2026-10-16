@@ -145,6 +145,9 @@ public sealed class AutenticacaoAutorizacaoTests
         UsuarioTenant? vinculo,
         bool tenantAtivo) : IUsuarioAutenticacaoRepositorio
     {
+        public Task<DadosIdentidadeAutenticada?> ObterIdentidadeAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<DadosIdentidadeAutenticada?>(null);
+
         public Task<(Usuario Usuario, UsuarioTenant Vinculo, bool TenantAtivo)?> ObterPorEmailETenantAsync(string email, Guid tenantId, CancellationToken cancellationToken = default) =>
             Task.FromResult<(Usuario, UsuarioTenant, bool)?>(vinculo is not null && email == usuario.Email && tenantId == vinculo.TenantId ? (usuario, vinculo, tenantAtivo) : null);
     }

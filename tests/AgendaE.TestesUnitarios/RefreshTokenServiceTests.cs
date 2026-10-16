@@ -124,6 +124,9 @@ public sealed class RefreshTokenServiceTests
 
     private sealed class UsuarioAutenticacaoRepositoryFake(Usuario usuario, UsuarioTenant vinculo) : IUsuarioAutenticacaoRepositorio
     {
+        public Task<DadosIdentidadeAutenticada?> ObterIdentidadeAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<DadosIdentidadeAutenticada?>(null);
+
         public Task<(Usuario Usuario, UsuarioTenant Vinculo, bool TenantAtivo)?> ObterPorEmailETenantAsync(string email, Guid tenantId, CancellationToken cancellationToken = default) =>
             Task.FromResult<(Usuario, UsuarioTenant, bool)?>(email == usuario.Email && tenantId == vinculo.TenantId ? (usuario, vinculo, true) : null);
     }

@@ -6,6 +6,11 @@ namespace AgendaE.Aplicacao.Servicos;
 
 public sealed class AuthenticationService(IUsuarioAutenticacaoRepositorio usuarios, IHashSenha hashSenha, ITokenAutenticacao tokens, IRefreshTokenRepositorio refreshTokens) : IAuthenticationService
 {
+    public Task<DadosIdentidadeAutenticada?> ObterIdentidadeAsync(Guid usuarioId, Guid tenantId, CancellationToken cancellationToken = default) =>
+        usuarioId == Guid.Empty || tenantId == Guid.Empty
+            ? Task.FromResult<DadosIdentidadeAutenticada?>(null)
+            : usuarios.ObterIdentidadeAsync(usuarioId, tenantId, cancellationToken);
+
     public async Task<ResultadoAutenticacao> AutenticarAsync(string email, string senha, Guid tenantId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(senha) || tenantId == Guid.Empty)

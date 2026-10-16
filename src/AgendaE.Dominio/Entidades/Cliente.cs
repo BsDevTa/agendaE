@@ -18,6 +18,7 @@ public sealed class Cliente : BaseEntity, ITenantEntity
     }
 
     public Guid TenantId { get; private set; }
+    public Guid? UsuarioId { get; private set; }
     public string Nome { get; private set; } = null!;
     public string? Email { get; private set; }
     public string? Telefone { get; private set; }
@@ -38,6 +39,15 @@ public sealed class Cliente : BaseEntity, ITenantEntity
     public void AlterarStatus(bool ativo)
     {
         Ativo = ativo;
+        AtualizadoEm = DateTimeOffset.UtcNow;
+    }
+
+    public void VincularUsuario(Guid usuarioId)
+    {
+        if (usuarioId == Guid.Empty) throw new ArgumentException("Usuário obrigatório.", nameof(usuarioId));
+        if (UsuarioId.HasValue && UsuarioId != usuarioId)
+            throw new InvalidOperationException("O cliente já está vinculado a outro usuário.");
+        UsuarioId = usuarioId;
         AtualizadoEm = DateTimeOffset.UtcNow;
     }
 }

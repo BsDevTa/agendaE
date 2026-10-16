@@ -12,10 +12,10 @@
     </div>
 
     <div class="workspace-switcher">
-      <div class="workspace-avatar">BA</div>
+      <div class="workspace-avatar">{{ nomeAbreviado(auth.user()?.nomeTenant) }}</div>
       <div class="workspace-copy">
-        <span>Espaço Aurora</span>
-        <small>Salvador, BA</small>
+        <span>{{ auth.user()?.nomeTenant || 'Carregando estabelecimento…' }}</span>
+        <small>{{ auth.user()?.tipoNegocio || ' ' }}</small>
       </div>
       <span class="chevron" aria-hidden="true">⌄</span>
     </div>
@@ -55,10 +55,10 @@
         <span class="arrow" aria-hidden="true">↗</span>
       </div>
       <div class="profile-row">
-        <div class="profile-avatar">AM</div>
+        <div class="profile-avatar">{{ nomeAbreviado(auth.user()?.nomeUsuario) }}</div>
         <div class="profile-copy">
-          <strong>André Martins</strong>
-          <span>Administrador</span>
+          <strong>{{ auth.user()?.nomeUsuario || 'Carregando perfil…' }}</strong>
+          <span>{{ auth.user()?.tipoNegocio || ' ' }}</span>
         </div>
         <button class="icon-button more-button" type="button" aria-label="Sair" title="Sair" (click)="logout()">↗</button>
       </div>
@@ -68,7 +68,7 @@
   <main class="main-area">
     <header class="topbar">
       <button class="icon-button menu-button" type="button" aria-label="Abrir menu" title="Abrir menu" (click)="sidebarOpen = true">☰</button>
-      <div class="breadcrumb"><span>Espaço Aurora</span><b>/</b><strong>{{ activeNav }}</strong></div>
+      <div class="breadcrumb"><span>{{ auth.user()?.nomeTenant || 'Carregando estabelecimento…' }}</span><b>/</b><strong>{{ activeNav }}</strong></div>
       <div class="topbar-actions">
         <div class="theme-control" aria-label="Alternar tema">
           <button class="theme-toggle" type="button" [class.is-dark]="darkMode" (click)="toggleTheme()" [attr.aria-label]="darkMode ? 'Usar tema claro' : 'Usar tema escuro'" title="Alternar tema">
@@ -76,35 +76,36 @@
           </button>
         </div>
         <button class="icon-button notification-button" type="button" aria-label="Notificações" title="Notificações"><span>♢</span><i></i></button>
-        <div class="top-profile"><div class="profile-avatar small">AM</div><span>{{ auth.session()?.email || 'Administrador' }}</span><span class="chevron" aria-hidden="true">⌄</span></div>
+        <div class="top-profile"><div class="profile-avatar small">{{ nomeAbreviado(auth.user()?.nomeUsuario) }}</div><span>{{ auth.user()?.nomeUsuario || 'Carregando perfil…' }}</span><span class="chevron" aria-hidden="true">⌄</span></div>
       </div>
     </header>
 
     <div class="content-wrap" *ngIf="router.url === '/admin'">
       <section class="page-intro">
         <div>
-          <p class="eyebrow">Quarta-feira, 01 de outubro de 2026</p>
-          <h1>Bom dia, André <span aria-hidden="true">✦</span></h1>
-          <p class="intro-copy">Aqui está o ritmo do seu espaço hoje.</p>
+          <p class="eyebrow">{{ auth.user()?.tipoNegocio || 'Estabelecimento' }}</p>
+          <h1>Olá, {{ auth.user()?.nomeUsuario || 'carregando perfil…' }} <span aria-hidden="true">✦</span></h1>
+          <p class="intro-copy">{{ auth.user()?.nomeTenant || 'Carregando estabelecimento…' }}</p>
         </div>
         <button class="primary-button" type="button"><span aria-hidden="true">＋</span> Novo agendamento</button>
       </section>
 
       <section class="metric-grid" aria-label="Resumo do dia">
         <article class="metric-card accent-card">
-          <div class="metric-head"><span class="metric-label">Agenda de hoje</span><span class="metric-icon">◷</span></div>
-          <strong>18 <small>atendimentos</small></strong>
-          <div class="metric-foot"><span class="trend positive">↗ 12%</span><span>vs. semana passada</span></div>
+          <div class="metric-head"><span class="metric-label">Agendamentos hoje</span><span class="metric-icon">◷</span></div>
+          <strong *ngIf="!carregandoAgendamentos && !erroAgendamentos && !fusoHorarioIndisponivel">{{ agendamentosHoje.length }} <small>registros</small></strong>
+          <strong *ngIf="carregandoAgendamentos || erroAgendamentos || fusoHorarioIndisponivel">—</strong>
+          <div class="metric-foot"><span>{{ carregandoAgendamentos ? 'Carregando agenda' : fusoHorarioIndisponivel ? 'Fuso da unidade indisponível' : erroAgendamentos ? 'Dados indisponíveis' : 'Conforme fuso de cada unidade' }}</span></div>
         </article>
         <article class="metric-card">
           <div class="metric-head"><span class="metric-label">Faturamento previsto</span><span class="metric-icon">◌</span></div>
-          <strong>R$ 2.840 <small>hoje</small></strong>
-          <div class="metric-foot"><span class="trend positive">↗ 8,4%</span><span>vs. ontem</span></div>
+          <strong>Indisponível</strong>
+          <div class="metric-foot"><span>Não há regra financeira confirmada.</span></div>
         </article>
         <article class="metric-card">
           <div class="metric-head"><span class="metric-label">Novos clientes</span><span class="metric-icon">♧</span></div>
-          <strong>06 <small>este mês</small></strong>
-          <div class="metric-foot"><span class="trend neutral">→ estável</span><span>últimos 30 dias</span></div>
+          <strong>Indisponível</strong>
+          <div class="metric-foot"><span>Regra de período não confirmada.</span></div>
         </article>
         <article class="metric-card metric-note">
           <div class="metric-note-art" aria-hidden="true"><span></span><span></span><span></span></div>
@@ -115,35 +116,29 @@
       <section class="dashboard-grid">
         <article class="panel schedule-panel">
           <div class="panel-header">
-            <div><p class="eyebrow">Acompanhe de perto</p><h2>Agenda de hoje</h2></div>
-            <div class="panel-actions"><button class="date-button" type="button"><span aria-hidden="true">▣</span> 01 out. 2026 <span aria-hidden="true">⌄</span></button><button class="icon-button subtle" type="button" aria-label="Mais opções" title="Mais opções">•••</button></div>
+            <div><p class="eyebrow">Agenda real</p><h2>Agendamentos de hoje</h2></div>
+            <div class="panel-actions"><span class="table-note">Horários locais de cada unidade</span></div>
           </div>
-          <div class="schedule-list">
-            <div class="schedule-row" *ngFor="let event of events">
-              <time>{{ event.time }}</time>
-              <div class="event-line" [class]="event.tone"></div>
-              <div class="event-main"><strong>{{ event.client }}</strong><span>{{ event.service }}</span></div>
-              <div class="event-professional"><div class="mini-avatar">{{ event.professional.slice(0, 2) }}</div><span>{{ event.professional }}</span></div>
-              <span class="status-pill" [class]="event.tone">{{ event.status }}</span>
-              <button class="icon-button row-more" type="button" aria-label="Abrir atendimento" title="Abrir atendimento">↗</button>
+          <div class="schedule-list" *ngIf="!carregandoAgendamentos && !erroAgendamentos && !fusoHorarioIndisponivel && agendamentosHoje.length > 0">
+            <div class="schedule-row" *ngFor="let event of agendamentosHoje">
+              <time>{{ horaLocal(event) }}</time>
+              <div class="event-line" [class]="statusClasse(event.status)"></div>
+              <div class="event-main"><strong>{{ event.clienteNome || 'Cliente não informado' }}</strong><span>{{ event.servicoNome || 'Serviço não informado' }}</span></div>
+              <div class="event-professional" *ngIf="event.profissionalNome"><div class="mini-avatar">{{ nomeAbreviado(event.profissionalNome) }}</div><span>{{ event.profissionalNome }}</span></div>
+              <span class="status-pill" [class]="statusClasse(event.status)">{{ statusTexto(event.status) }}</span>
+              <span class="event-professional" *ngIf="event.unidadeNome">{{ event.unidadeNome }}</span>
             </div>
           </div>
-          <button class="text-button" type="button">Ver agenda completa <span aria-hidden="true">→</span></button>
-        </article>
-
-        <article class="panel occupancy-panel">
-          <div class="panel-header"><div><p class="eyebrow">Hoje</p><h2>Ocupação</h2></div><button class="icon-button subtle" type="button" aria-label="Mais opções" title="Mais opções">•••</button></div>
-          <div class="donut-wrap"><div class="donut"><div><strong>72<span>%</span></strong><small>ocupado</small></div></div></div>
-          <div class="occupancy-legend"><div><i class="legend-dot coral"></i><span>Agendado</span><strong>72%</strong></div><div><i class="legend-dot beige"></i><span>Disponível</span><strong>28%</strong></div></div>
-          <div class="occupancy-note"><span aria-hidden="true">✦</span><p>Seu melhor horário é entre <strong>14h e 17h</strong>.</p></div>
+          <div class="empty-state" *ngIf="!carregandoAgendamentos && !erroAgendamentos && !fusoHorarioIndisponivel && agendamentosHoje.length === 0">
+            <strong>Nenhum agendamento encontrado para hoje.</strong>
+          </div>
+          <div class="empty-state" *ngIf="carregandoAgendamentos"><strong>Carregando agendamentos…</strong></div>
+          <div class="empty-state error-state" *ngIf="erroAgendamentos" role="alert"><strong>Não foi possível carregar a agenda. Tente novamente mais tarde.</strong></div>
+          <div class="empty-state error-state" *ngIf="fusoHorarioIndisponivel" role="alert"><strong>A agenda do dia está indisponível porque uma unidade não tem fuso horário válido.</strong></div>
         </article>
       </section>
 
       <section class="lower-grid">
-        <article class="panel activity-panel">
-          <div class="panel-header"><div><p class="eyebrow">Movimento recente</p><h2>Atividade</h2></div><button class="text-button" type="button">Ver tudo <span aria-hidden="true">→</span></button></div>
-          <div class="activity-list"><div class="activity-item"><div class="activity-icon mint">✓</div><div><strong>Agendamento confirmado</strong><span>Marina Costa · há 12 min</span></div><b>10:30</b></div><div class="activity-item"><div class="activity-icon peach">＋</div><div><strong>Novo cliente cadastrado</strong><span>Luiza Menezes · há 38 min</span></div><b>09:48</b></div><div class="activity-item"><div class="activity-icon blue">↻</div><div><strong>Pagamento recebido</strong><span>R$ 180,00 · há 1h</span></div><b>09:22</b></div></div>
-        </article>
         <article class="panel palette-panel">
           <div class="panel-header"><div><p class="eyebrow">Identidade</p><h2>Clima do espaço</h2></div><span class="custom-tag">Personalizável</span></div>
           <p class="palette-copy">Escolha um detalhe de cor para deixar o AgendaE com a cara da sua empresa.</p>

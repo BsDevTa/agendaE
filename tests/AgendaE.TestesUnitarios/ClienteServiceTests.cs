@@ -29,6 +29,7 @@ public sealed class ClienteServiceTests
         public List<Cliente> Adicionados { get; } = [];
         public Task<IReadOnlyList<Cliente>> ListarAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<Cliente>>([]);
         public Task<Cliente?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken = default) => Task.FromResult<Cliente?>(null);
+        public Task<Cliente?> ObterPorUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) => Task.FromResult<Cliente?>(null);
         public Task AdicionarAsync(Cliente cliente, CancellationToken cancellationToken = default)
         {
             Adicionados.Add(cliente);

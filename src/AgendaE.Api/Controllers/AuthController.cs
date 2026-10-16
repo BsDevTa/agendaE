@@ -14,11 +14,24 @@ public sealed class AuthController(IAuthenticationService authenticationService,
     [Authorize]
     [ProducesResponseType(typeof(AuthContextResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public ActionResult<AuthContextResponse> Me() => Ok(new AuthContextResponse(
-        tenantContext.UsuarioId,
-        tenantContext.TenantId,
-        tenantContext.UnidadeId,
-        tenantContext.EstaAutenticado));
+    public async Task<IActionResult> Me(CancellationToken cancellationToken)
+    {
+        if (!tenantContext.EstaAutenticado || tenantContext.UsuarioId is not Guid usuarioId || tenantContext.TenantId is not Guid tenantId)
+            return Unauthorized();
+
+        var identidade = await authenticationService.ObterIdentidadeAsync(usuarioId, tenantId, cancellationToken);
+        if (identidade is null)
+            return Unauthorized();
+
+        return Ok(new AuthContextResponse(
+            usuarioId,
+            tenantId,
+            tenantContext.UnidadeId,
+            true,
+            identidade.NomeUsuario,
+            identidade.NomeTenant,
+            identidade.TipoNegocio.ToString()));
+    }
 
     [HttpPost("login")]
     [AllowAnonymous]
@@ -120,4 +133,11 @@ public sealed class RefreshTokenRequest : IValidatableObject
     }
 }
 
-public sealed record AuthContextResponse(Guid? UsuarioId, Guid? TenantId, Guid? UnidadeId, bool Autenticado);
+public sealed record AuthContextResponse(
+    Guid? UsuarioId,
+    Guid? TenantId,
+    Guid? UnidadeId,
+    bool Autenticado,
+    string NomeUsuario,
+    string NomeTenant,
+    string TipoNegocio);

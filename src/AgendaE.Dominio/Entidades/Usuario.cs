@@ -15,4 +15,10 @@ public sealed class Usuario : BaseEntity
     public string Nome { get; private set; } = null!;
     public string? SenhaHash { get; private set; }
     public bool Ativo { get; private set; }
+
+    public void DefinirSenhaHash(string senhaHash)
+    {
+        if (string.IsNullOrWhiteSpace(senhaHash)) throw new ArgumentException("Hash da senha obrigatório.", nameof(senhaHash));
+        SenhaHash = senhaHash;
+    }
 }

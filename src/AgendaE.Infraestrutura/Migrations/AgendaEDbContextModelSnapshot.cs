@@ -152,9 +152,69 @@ namespace AgendaE.Infraestrutura.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("char(36)");
 
+                    b.Property<Guid?>("UsuarioId")
+                        .HasColumnType("char(36)");
+
                     b.HasKey("Id");
 
+                    b.HasIndex("TenantId", "UsuarioId")
+                        .IsUnique();
+
                     b.ToTable("Clientes");
+                });
+
+            modelBuilder.Entity("AgendaE.Dominio.Entidades.ConviteCliente", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTimeOffset?>("AtualizadoEm")
+                        .HasColumnType("datetime");
+
+                    b.Property<Guid>("ClienteId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<DateTimeOffset>("CriadoEm")
+                        .HasColumnType("datetime");
+
+                    b.Property<Guid>("CriadoPorUsuarioId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("EmailConvidado")
+                        .IsRequired()
+                        .HasMaxLength(320)
+                        .HasColumnType("varchar(320)");
+
+                    b.Property<DateTimeOffset>("ExpiraEm")
+                        .HasColumnType("datetime");
+
+                    b.Property<DateTimeOffset?>("RevogadoEm")
+                        .HasColumnType("datetime");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("char(36)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)");
+
+                    b.Property<DateTimeOffset?>("UsadoEm")
+                        .HasColumnType("datetime");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "CriadoPorUsuarioId");
+
+                    b.HasIndex("TenantId", "ClienteId", "RevogadoEm", "UsadoEm");
+
+                    b.ToTable("ConvitesClientes");
                 });
 
             modelBuilder.Entity("AgendaE.Dominio.Entidades.DisponibilidadeProfissional", b =>
@@ -661,6 +721,11 @@ namespace AgendaE.Infraestrutura.Migrations
                         .HasMaxLength(80)
                         .HasColumnType("varchar(80)");
 
+                    b.Property<int>("IntervaloAgendamentoMinutos")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(15);
+
                     b.Property<string>("Nome")
                         .IsRequired()
                         .HasMaxLength(180)
@@ -874,6 +939,29 @@ namespace AgendaE.Infraestrutura.Migrations
                     b.HasOne("AgendaE.Dominio.Entidades.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgendaE.Dominio.Entidades.UsuarioTenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "UsuarioId")
+                        .HasPrincipalKey("TenantId", "UsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("AgendaE.Dominio.Entidades.ConviteCliente", b =>
+                {
+                    b.HasOne("AgendaE.Dominio.Entidades.Cliente", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "ClienteId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("AgendaE.Dominio.Entidades.UsuarioTenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId", "CriadoPorUsuarioId")
+                        .HasPrincipalKey("TenantId", "UsuarioId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

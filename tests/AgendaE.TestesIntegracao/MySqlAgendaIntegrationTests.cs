@@ -52,6 +52,9 @@ public sealed class MySqlAgendaIntegrationTests
         Assert.Equal(fixture.TenantId, context.TenantId);
         Assert.Null(context.UnidadeId);
         Assert.True(context.Autenticado);
+        Assert.Equal("Usuário HTTP", context.NomeUsuario);
+        Assert.Equal("Tenant de login HTTP", context.NomeTenant);
+        Assert.Equal(nameof(TipoNegocio.SalaoBeleza), context.TipoNegocio);
     }
 
     [Fact]
@@ -177,11 +180,254 @@ public sealed class MySqlAgendaIntegrationTests
     }
 
     [Fact]
+    public async Task AgendaCliente_ReservaListaIsolaEPermiteCancelarSomenteSessaoPropria_NoMySqlReal()
+    {
+        await using var fixture = await MySqlAuthHttpFixture.CriarAsync(
+            incluirClientes: true, incluirServicos: true, incluirProfissionais: true, incluirUnidades: true);
+        await using var api = await ApiProcess.IniciarAsync(fixture.ConnectionString);
+        using var administrador = new HttpClient { BaseAddress = api.Address };
+        using var clienteA = new HttpClient { BaseAddress = api.Address };
+        using var clienteB = new HttpClient { BaseAddress = api.Address };
+
+        var loginAdmin = await FazerLoginAsync(administrador, fixture);
+        administrador.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginAdmin.AccessToken);
+        var conviteResponse = await administrador.PostAsJsonAsync($"/api/v1/clientes/{fixture.ClienteId}/convites", new { });
+        Assert.Equal(HttpStatusCode.Created, conviteResponse.StatusCode);
+        var convite = await conviteResponse.Content.ReadFromJsonAsync<ConviteClienteResponse>();
+        Assert.NotNull(convite);
+        const string senhaCliente = "Agenda-Cliente-123";
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await clienteA.PostAsJsonAsync("/api/v1/convites-clientes/aceitar", new { token = convite.Token, senha = senhaCliente })).StatusCode);
+
+        var loginCliente = await clienteA.PostAsJsonAsync("/api/v1/auth/login", new
+        {
+            email = fixture.ClienteEmail, senha = senhaCliente, tenantId = fixture.TenantId
+        });
+        Assert.Equal(HttpStatusCode.OK, loginCliente.StatusCode);
+        var tokens = await loginCliente.Content.ReadFromJsonAsync<LoginResponse>();
+        Assert.NotNull(tokens);
+        clienteA.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+        clienteB.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+
+        Assert.Equal(HttpStatusCode.OK, (await clienteA.GetAsync("/api/v1/cliente/agenda/servicos")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await clienteA.GetAsync("/api/v1/cliente/agenda/unidades")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await clienteA.GetAsync($"/api/v1/cliente/agenda/unidades/{fixture.UnidadeId}/profissionais")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await clienteA.GetAsync("/api/v1/agenda/configuracao/intervalo")).StatusCode);
+        var configurarIntervalo = await administrador.PutAsJsonAsync("/api/v1/agenda/configuracao/intervalo", new { minutos = 30 });
+        Assert.Equal(HttpStatusCode.OK, configurarIntervalo.StatusCode);
+
+        Guid agendamentoOutroClienteId;
+        Guid agendamentoTenantBId;
+        await using (var db = fixture.CriarDbContext())
+        {
+            var outroCliente = new Cliente(fixture.TenantId, "Outro cliente da unidade");
+            db.Clientes.Add(outroCliente);
+            var outro = new Agendamento(fixture.TenantId, fixture.UnidadeId, fixture.ProfissionalId, outroCliente.Id,
+                fixture.ServicoId, fixture.ProximoInicio.AddHours(2), fixture.ProximoInicio.AddHours(2).AddMinutes(30));
+            db.Agendamentos.Add(outro);
+            await db.SaveChangesAsync();
+            agendamentoOutroClienteId = outro.Id;
+        }
+        await using (var db = fixture.CriarDbContextTenantB())
+        {
+            var outroTenant = new Agendamento(fixture.TenantBId, fixture.UnidadeTenantBId, fixture.ProfissionalTenantBId,
+                fixture.ClienteTenantBId, fixture.ServicoTenantBId, fixture.ProximoInicio, fixture.ProximoInicio.AddMinutes(45));
+            db.Agendamentos.Add(outroTenant);
+            await db.SaveChangesAsync();
+            agendamentoTenantBId = outroTenant.Id;
+        }
+
+        var data = DateOnly.FromDateTime(fixture.ProximoInicio.UtcDateTime);
+        var horarios = await clienteA.GetFromJsonAsync<List<HorarioClienteDisponivel>>(
+            $"/api/v1/cliente/agenda/horarios?unidadeId={fixture.UnidadeId}&servicoId={fixture.ServicoId}&profissionalId={fixture.ProfissionalId}&data={data:yyyy-MM-dd}");
+        Assert.NotNull(horarios);
+        Assert.Contains(horarios, x => x.Inicio == fixture.ProximoInicio);
+        Assert.Equal(HttpStatusCode.NotFound, (await clienteA.GetAsync(
+            $"/api/v1/cliente/agenda/horarios?unidadeId={fixture.UnidadeId}&servicoId={fixture.ServicoTenantBId}&profissionalId={fixture.ProfissionalId}&data={data:yyyy-MM-dd}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await clienteA.GetAsync(
+            $"/api/v1/cliente/agenda/horarios?unidadeId={fixture.UnidadeTenantBId}&servicoId={fixture.ServicoId}&profissionalId={fixture.ProfissionalId}&data={data:yyyy-MM-dd}")).StatusCode);
+
+        var reservaRequest = new
+        {
+            unidadeId = fixture.UnidadeId,
+            servicoId = fixture.ServicoId,
+            profissionalId = fixture.ProfissionalId,
+            inicio = fixture.ProximoInicio,
+            clienteId = fixture.ClienteTenantBId,
+            tenantId = fixture.TenantBId
+        };
+        var horarioForaDaGrade = await clienteA.PostAsJsonAsync("/api/v1/cliente/agenda/agendamentos", new
+        {
+            unidadeId = fixture.UnidadeId,
+            servicoId = fixture.ServicoId,
+            profissionalId = fixture.ProfissionalId,
+            inicio = fixture.ProximoInicio.AddMinutes(5),
+            clienteId = fixture.ClienteTenantBId,
+            tenantId = fixture.TenantBId
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, horarioForaDaGrade.StatusCode);
+        var respostas = await Task.WhenAll(
+            clienteA.PostAsJsonAsync("/api/v1/cliente/agenda/agendamentos", reservaRequest),
+            clienteB.PostAsJsonAsync("/api/v1/cliente/agenda/agendamentos", reservaRequest));
+        Assert.Single(respostas, x => x.StatusCode == HttpStatusCode.Created);
+        Assert.Single(respostas, x => x.StatusCode == HttpStatusCode.Conflict);
+        var criadoResponse = respostas.Single(x => x.StatusCode == HttpStatusCode.Created);
+        var criado = await criadoResponse.Content.ReadFromJsonAsync<AgendamentoClienteResponse>();
+        Assert.NotNull(criado);
+        Assert.Equal(fixture.ProximoInicio.AddMinutes(30), criado.Fim);
+
+        await using (var db = fixture.CriarDbContext())
+        {
+            var persistido = await db.Agendamentos.SingleAsync(x => x.Id == criado.Id);
+            Assert.Equal(fixture.ClienteId, persistido.ClienteId);
+            Assert.Equal(fixture.TenantId, persistido.TenantId);
+        }
+        var lista = await clienteA.GetFromJsonAsync<List<AgendamentoClienteResponse>>("/api/v1/cliente/agenda/agendamentos");
+        Assert.NotNull(lista);
+        Assert.Single(lista);
+        Assert.Equal(criado.Id, lista[0].Id);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await clienteA.PatchAsync($"/api/v1/cliente/agenda/agendamentos/{agendamentoOutroClienteId}/cancelar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,
+            (await clienteA.PatchAsync($"/api/v1/cliente/agenda/agendamentos/{agendamentoTenantBId}/cancelar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK,
+            (await clienteA.PatchAsync($"/api/v1/cliente/agenda/agendamentos/{criado.Id}/cancelar", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await clienteA.PatchAsync($"/api/v1/cliente/agenda/agendamentos/{criado.Id}/cancelar", null)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ConviteCliente_CriaContaAceitaUmaVezEPermiteLogin_NoMySqlReal()
+    {
+        await using var fixture = await MySqlAuthHttpFixture.CriarAsync(incluirClientes: true);
+        await using var api = await ApiProcess.IniciarAsync(fixture.ConnectionString);
+        using var admin = new HttpClient { BaseAddress = api.Address };
+        using var cliente = new HttpClient { BaseAddress = api.Address };
+
+        var login = await FazerLoginAsync(admin, fixture);
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.AccessToken);
+        var conviteResponse = await admin.PostAsJsonAsync($"/api/v1/clientes/{fixture.ClienteId}/convites", new { });
+        Assert.Equal(HttpStatusCode.Created, conviteResponse.StatusCode);
+        var convite = await conviteResponse.Content.ReadFromJsonAsync<ConviteClienteResponse>();
+        Assert.NotNull(convite);
+
+        var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(convite.Token)));
+        await using (var db = fixture.CriarDbContext())
+        {
+            var persistido = await db.ConvitesClientes.SingleAsync(x => x.TokenHash == tokenHash);
+            Assert.NotEqual(convite.Token, persistido.TokenHash);
+            Assert.Equal(fixture.TenantId, persistido.TenantId);
+            Assert.InRange(persistido.ExpiraEm - DateTimeOffset.UtcNow, TimeSpan.FromDays(6.99), TimeSpan.FromDays(7.01));
+        }
+
+        const string senha = "Cliente-Seguro-123";
+        var aceite = await cliente.PostAsJsonAsync("/api/v1/convites-clientes/aceitar", new { token = convite.Token, senha });
+        Assert.Equal(HttpStatusCode.NoContent, aceite.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await cliente.PostAsJsonAsync("/api/v1/convites-clientes/aceitar", new { token = convite.Token, senha })).StatusCode);
+
+        await using (var db = fixture.CriarDbContext())
+        {
+            var clienteVinculado = await db.Clientes.SingleAsync(x => x.Id == fixture.ClienteId);
+            Assert.NotNull(clienteVinculado.UsuarioId);
+            var usuario = await db.Usuarios.SingleAsync(x => x.Id == clienteVinculado.UsuarioId);
+            Assert.Equal(fixture.ClienteEmail, usuario.Email);
+            Assert.NotEqual(senha, usuario.SenhaHash);
+            Assert.True(await db.UsuariosTenants.AnyAsync(x => x.UsuarioId == usuario.Id && x.TenantId == fixture.TenantId && x.Perfil == PerfilSistema.Cliente));
+            Assert.NotNull((await db.ConvitesClientes.SingleAsync(x => x.TokenHash == tokenHash)).UsadoEm);
+        }
+
+        var novoLogin = await cliente.PostAsJsonAsync("/api/v1/auth/login", new
+        {
+            email = fixture.ClienteEmail,
+            senha,
+            tenantId = fixture.TenantId
+        });
+        Assert.Equal(HttpStatusCode.OK, novoLogin.StatusCode);
+    }
+
+    [Fact]
+    public async Task ConviteCliente_RegenerarRevogaAnteriorEAceitacaoConcorrenteUsaUmaVez_NoMySqlReal()
+    {
+        await using var fixture = await MySqlAuthHttpFixture.CriarAsync(incluirClientes: true);
+        await using var api = await ApiProcess.IniciarAsync(fixture.ConnectionString);
+        using var admin = new HttpClient { BaseAddress = api.Address };
+        using var aceiteA = new HttpClient { BaseAddress = api.Address };
+        using var aceiteB = new HttpClient { BaseAddress = api.Address };
+
+        var login = await FazerLoginAsync(admin, fixture);
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", login.AccessToken);
+        var primeiro = await admin.PostAsJsonAsync($"/api/v1/clientes/{fixture.ClienteId}/convites", new { });
+        var conviteAntigo = (await primeiro.Content.ReadFromJsonAsync<ConviteClienteResponse>())!;
+        var segundo = await admin.PostAsJsonAsync($"/api/v1/clientes/{fixture.ClienteId}/convites", new { });
+        var conviteAtual = (await segundo.Content.ReadFromJsonAsync<ConviteClienteResponse>())!;
+        Assert.Equal(HttpStatusCode.Created, primeiro.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, segundo.StatusCode);
+
+        var tokenAntigoAindaAceito = await aceiteA.PostAsJsonAsync("/api/v1/convites-clientes/aceitar", new { token = conviteAntigo.Token, senha = "Cliente-Seguro-123" });
+        Assert.Equal(HttpStatusCode.BadRequest, tokenAntigoAindaAceito.StatusCode);
+
+        var respostas = await Task.WhenAll(
+            aceiteA.PostAsJsonAsync("/api/v1/convites-clientes/aceitar", new { token = conviteAtual.Token, senha = "Cliente-Seguro-123" }),
+            aceiteB.PostAsJsonAsync("/api/v1/convites-clientes/aceitar", new { token = conviteAtual.Token, senha = "Cliente-Seguro-123" }));
+        Assert.Single(respostas, resposta => resposta.StatusCode == HttpStatusCode.NoContent);
+        Assert.Single(respostas, resposta => resposta.StatusCode == HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task ConviteCliente_ContaExistentePrecisaEstarAutenticadaEAssociadaAoTenantConvidado_NoMySqlReal()
+    {
+        await using var fixture = await MySqlAuthHttpFixture.CriarAsync(incluirClientes: true);
+        const string senhaExistente = "Conta-Existente-123";
+        var usuarioExistente = new Usuario(fixture.ClienteEmail, "Cliente com conta");
+        usuarioExistente.DefinirSenhaHash(new BcryptHashSenha().Gerar(senhaExistente));
+        fixture.RegistrarUsuarioExtra(usuarioExistente.Id);
+        await using (var dbTenantB = fixture.CriarDbContextTenantB())
+        {
+            dbTenantB.AddRange(usuarioExistente, new UsuarioTenant(fixture.TenantBId, usuarioExistente.Id, PerfilSistema.Cliente));
+            await dbTenantB.SaveChangesAsync();
+        }
+
+        await using var api = await ApiProcess.IniciarAsync(fixture.ConnectionString);
+        using var admin = new HttpClient { BaseAddress = api.Address };
+        using var cliente = new HttpClient { BaseAddress = api.Address };
+        var loginAdmin = await FazerLoginAsync(admin, fixture);
+        admin.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", loginAdmin.AccessToken);
+        var conviteResponse = await admin.PostAsJsonAsync($"/api/v1/clientes/{fixture.ClienteId}/convites", new { });
+        Assert.Equal(HttpStatusCode.Created, conviteResponse.StatusCode);
+        var convite = (await conviteResponse.Content.ReadFromJsonAsync<ConviteClienteResponse>())!;
+
+        Assert.Equal(HttpStatusCode.BadRequest,
+            (await cliente.PostAsJsonAsync("/api/v1/convites-clientes/aceitar", new { token = convite.Token, senha = (string?)null })).StatusCode);
+        var loginExistente = await cliente.PostAsJsonAsync("/api/v1/auth/login", new
+        {
+            email = fixture.ClienteEmail,
+            senha = senhaExistente,
+            tenantId = fixture.TenantBId
+        });
+        Assert.Equal(HttpStatusCode.OK, loginExistente.StatusCode);
+        var sessaoExistente = (await loginExistente.Content.ReadFromJsonAsync<LoginResponse>())!;
+        cliente.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", sessaoExistente.AccessToken);
+
+        Assert.Equal(HttpStatusCode.NoContent,
+            (await cliente.PostAsJsonAsync("/api/v1/convites-clientes/aceitar", new { token = convite.Token, senha = (string?)null })).StatusCode);
+        await using var db = fixture.CriarDbContext();
+        var vinculado = await db.Clientes.SingleAsync(x => x.Id == fixture.ClienteId);
+        Assert.Equal(usuarioExistente.Id, vinculado.UsuarioId);
+        Assert.Equal(2, await db.UsuariosTenants.IgnoreQueryFilters().CountAsync(x => x.UsuarioId == usuarioExistente.Id));
+    }
+
+    [Fact]
     public async Task Clientes_OperacoesHttpMantemIsolamentoEntreTenantsNoMySqlReal()
     {
         await using var fixture = await MySqlAuthHttpFixture.CriarAsync(incluirClientes: true);
         await using var api = await ApiProcess.IniciarAsync(fixture.ConnectionString);
         using var client = new HttpClient { BaseAddress = api.Address };
+        await using var dbTenantBInicial = fixture.CriarDbContextTenantB();
+        var emailOriginalClienteTenantB = await dbTenantBInicial.Clientes
+            .Where(x => x.Id == fixture.ClienteTenantBId)
+            .Select(x => x.Email)
+            .SingleAsync();
 
         var loginResponse = await client.PostAsJsonAsync("/api/v1/auth/login", new
         {
@@ -218,7 +464,7 @@ public sealed class MySqlAgendaIntegrationTests
         {
             var clienteTenantB = await dbTenantB.Clientes.SingleAsync(x => x.Id == fixture.ClienteTenantBId);
             Assert.Equal("Cliente B", clienteTenantB.Nome);
-            Assert.Null(clienteTenantB.Email);
+            Assert.Equal(emailOriginalClienteTenantB, clienteTenantB.Email);
             Assert.True(clienteTenantB.Ativo);
         }
 
@@ -455,7 +701,12 @@ public sealed class MySqlAgendaIntegrationTests
 
         var lista = await client.GetFromJsonAsync<List<AgendamentoResponse>>("/api/v1/agendamentos");
         Assert.NotNull(lista);
-        Assert.Contains(lista, x => x.Id == agendamento.Id);
+        var agendamentoListagem = Assert.Single(lista, x => x.Id == agendamento.Id);
+        Assert.Equal("Cliente de integração", agendamentoListagem.ClienteNome);
+        Assert.Equal("Profissional de integração", agendamentoListagem.ProfissionalNome);
+        Assert.Equal("Serviço de integração", agendamentoListagem.ServicoNome);
+        Assert.Equal("Unidade de integração", agendamentoListagem.UnidadeNome);
+        Assert.Equal("UTC", agendamentoListagem.UnidadeFusoHorario);
         Assert.Contains(lista, x => x.Id == segundo.Id);
 
         var crossTenant = await client.PostAsJsonAsync("/api/v1/agendamentos", new
@@ -680,13 +931,15 @@ public sealed class MySqlAgendaIntegrationTests
 
             if (incluirClientes)
             {
-                var cliente = new Cliente(tenant.Id, "Cliente A");
+                ClienteEmail = $"client-{Guid.NewGuid():N}@agendae.test";
+                var cliente = new Cliente(tenant.Id, "Cliente A", ClienteEmail);
                 ClienteId = cliente.Id;
                 dadosTenantA.Add(cliente);
             }
             else
             {
                 ClienteId = Guid.Empty;
+                ClienteEmail = string.Empty;
                 ClienteTenantBId = Guid.Empty;
             }
 
@@ -703,8 +956,8 @@ public sealed class MySqlAgendaIntegrationTests
                     dadosTenantA.Add(estabelecimento);
                     dadosTenantA.Add(unidade);
                     dadosTenantA.Add(new ProfissionalUnidade(tenant.Id, profissional.Id, unidade.Id));
-                    dadosTenantA.Add(new HorarioFuncionamentoUnidade(tenant.Id, unidade.Id, diaSemana, new TimeOnly(8), new TimeOnly(18)));
-                    dadosTenantA.Add(new DisponibilidadeProfissional(tenant.Id, profissional.Id, unidade.Id, diaSemana, new TimeOnly(8), new TimeOnly(18)));
+                    dadosTenantA.Add(new HorarioFuncionamentoUnidade(tenant.Id, unidade.Id, diaSemana, new TimeOnly(8, 0), new TimeOnly(18, 0)));
+                    dadosTenantA.Add(new DisponibilidadeProfissional(tenant.Id, profissional.Id, unidade.Id, diaSemana, new TimeOnly(8, 0), new TimeOnly(18, 0)));
                 }
             }
             else
@@ -728,7 +981,7 @@ public sealed class MySqlAgendaIntegrationTests
                 dadosTenantB.AddRange([tenantB, usuarioB, usuarioTenantB]);
                 if (incluirClientes)
                 {
-                    var clienteB = new Cliente(tenantB.Id, "Cliente B");
+                    var clienteB = new Cliente(tenantB.Id, "Cliente B", $"client-b-{Guid.NewGuid():N}@agendae.test");
                     ClienteTenantBId = clienteB.Id;
                     dadosTenantB.Add(clienteB);
                 }
@@ -771,6 +1024,7 @@ public sealed class MySqlAgendaIntegrationTests
         public Guid TenantId { get; }
         public Guid UsuarioId { get; }
         public Guid ClienteId { get; }
+        public string ClienteEmail { get; }
         public Guid TenantBId { get; }
         public Guid UsuarioTenantBId { get; }
         public Guid ClienteTenantBId { get; }
@@ -787,6 +1041,7 @@ public sealed class MySqlAgendaIntegrationTests
         public DateTimeOffset ProximoInicio { get; }
         public DayOfWeek DiaSemanaDisponivel { get; }
         public string ConnectionString { get; }
+        private List<Guid> UsuariosExtras { get; } = [];
         private List<object> DadosIniciais { get; }
         private List<object> DadosIniciaisTenantB { get; }
 
@@ -807,6 +1062,10 @@ public sealed class MySqlAgendaIntegrationTests
                     throw new InvalidOperationException("O banco de integração ainda não tem CriacaoInicial aplicada.");
                 if (!migrations.Any(x => x.EndsWith("_PersistenciaRefreshTokens", StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("O banco de integração ainda não tem PersistenciaRefreshTokens aplicada. Aplique a migration manualmente antes dos testes MySQL de autenticação.");
+                if (incluirClientes && !migrations.Any(x => x.EndsWith("_ConvitesCliente", StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("O banco de integração ainda não tem ConvitesCliente aplicada. Aplique a migration manualmente antes dos testes MySQL de clientes.");
+                if (!migrations.Any(x => x.EndsWith("_ConfiguracaoIntervaloAgendamentoTenant", StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("O banco de integração ainda não tem ConfiguracaoIntervaloAgendamentoTenant aplicada. Aplique a migration manualmente antes dos testes MySQL de agenda self-service.");
 
                 db.AddRange(fixture.DadosIniciais);
                 await db.SaveChangesAsync();
@@ -830,6 +1089,7 @@ public sealed class MySqlAgendaIntegrationTests
 
         public AgendaEDbContext CriarDbContext() => new(_options, new TenantContext(TenantId));
         public AgendaEDbContext CriarDbContextTenantB() => new(_optionsTenantB, new TenantContext(TenantBId));
+        public void RegistrarUsuarioExtra(Guid usuarioId) => UsuariosExtras.Add(usuarioId);
 
         private static (DateTimeOffset Inicio, DayOfWeek DiaSemana) ObterProximoInicio()
         {
@@ -839,7 +1099,7 @@ public sealed class MySqlAgendaIntegrationTests
                 diasAteSegunda = 7;
 
             var data = hoje.AddDays(diasAteSegunda);
-            var inicio = new DateTimeOffset(data.ToDateTime(new TimeOnly(10), DateTimeKind.Utc));
+            var inicio = new DateTimeOffset(data.ToDateTime(new TimeOnly(10, 0), DateTimeKind.Utc));
             return (inicio, data.DayOfWeek);
         }
 
@@ -851,11 +1111,13 @@ public sealed class MySqlAgendaIntegrationTests
             if (_seededTenantB)
             {
                 await using var dbTenantB = CriarDbContextTenantB();
+                await dbTenantB.Agendamentos.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
                 await dbTenantB.RefreshTokens.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
                 await dbTenantB.DisponibilidadesProfissionais.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
                 await dbTenantB.BloqueiosAgenda.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
                 await dbTenantB.IndisponibilidadesProfissionais.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
                 await dbTenantB.HorariosFuncionamentoUnidade.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
+                await dbTenantB.ConvitesClientes.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
                 await dbTenantB.Clientes.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
                 await dbTenantB.Servicos.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
                 await dbTenantB.ProfissionaisUnidades.IgnoreQueryFilters().Where(x => x.TenantId == TenantBId).ExecuteDeleteAsync();
@@ -871,10 +1133,12 @@ public sealed class MySqlAgendaIntegrationTests
             if (_seededTenantA)
             {
                 await using var db = CriarDbContext();
+                await db.Agendamentos.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.DisponibilidadesProfissionais.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.BloqueiosAgenda.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.IndisponibilidadesProfissionais.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.HorariosFuncionamentoUnidade.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
+                await db.ConvitesClientes.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.Clientes.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.Servicos.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.ProfissionaisUnidades.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
@@ -884,6 +1148,7 @@ public sealed class MySqlAgendaIntegrationTests
                 await db.RefreshTokens.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.UsuariosTenants.IgnoreQueryFilters().Where(x => x.TenantId == TenantId).ExecuteDeleteAsync();
                 await db.Usuarios.Where(x => x.Id == UsuarioId).ExecuteDeleteAsync();
+                await db.Usuarios.Where(x => UsuariosExtras.Contains(x.Id)).ExecuteDeleteAsync();
                 await db.Tenants.Where(x => x.Id == TenantId).ExecuteDeleteAsync();
                 _seededTenantA = false;
             }
@@ -1005,8 +1270,8 @@ public sealed class MySqlAgendaIntegrationTests
         if (!settings.Server.Equals("localhost", StringComparison.OrdinalIgnoreCase) &&
             settings.Server != "127.0.0.1" && settings.Server != "::1")
             throw new InvalidOperationException("Os testes de integração aceitam somente um servidor MySQL local.");
-        if (!settings.Database.Equals("agendae", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Os testes de integração foram configurados para o banco local agendae.");
+        if (!settings.Database.Equals("agendae_testes", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Os testes de integração foram configurados para o banco local agendae_testes.");
 
         settings.SslMode = MySqlSslMode.Disabled;
         settings.AllowPublicKeyRetrieval = true;
@@ -1169,8 +1434,8 @@ public sealed class MySqlAgendaIntegrationTests
             if (!settings.Server.Equals("localhost", StringComparison.OrdinalIgnoreCase) &&
                 settings.Server != "127.0.0.1" && settings.Server != "::1")
                 throw new InvalidOperationException("Os testes de integração aceitam somente um servidor MySQL local.");
-            if (!settings.Database.Equals("agendae", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Os testes de integração foram configurados para o banco local agendae.");
+            if (!settings.Database.Equals("agendae_testes", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Os testes de integração foram configurados para o banco local agendae_testes.");
 
             settings.SslMode = MySqlSslMode.Disabled;
             settings.AllowPublicKeyRetrieval = true;

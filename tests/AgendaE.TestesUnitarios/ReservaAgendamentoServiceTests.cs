@@ -173,6 +173,12 @@ public sealed class ReservaAgendamentoServiceTests
         public Task<Agendamento?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
             Task.FromResult(Adicionados.SingleOrDefault(x => x.Id == id));
 
+        public Task<IReadOnlyList<Agendamento>> ListarPorClienteAsync(Guid clienteId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<Agendamento>>(Adicionados.Where(x => x.ClienteId == clienteId).ToList());
+
+        public Task<Agendamento?> ObterPorIdEClienteAsync(Guid id, Guid clienteId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Adicionados.SingleOrDefault(x => x.Id == id && x.ClienteId == clienteId));
+
         public Task<bool> ExisteConflitoAsync(Guid tenantId, Guid unidadeId, Guid profissionalId,
             DateTimeOffset inicio, DateTimeOffset fim, CancellationToken cancellationToken = default) => Task.FromResult(false);
 

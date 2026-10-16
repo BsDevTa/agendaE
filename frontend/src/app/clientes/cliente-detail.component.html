@@ -11,6 +11,12 @@
     </header>
 
     <div class="success-message" *ngIf="successMessage" role="status"><span>✓</span>{{ successMessage }}</div>
+    <section class="detail-card" *ngIf="cliente && !isEditing && cliente.ativo && cliente.email && !cliente.contaVinculada">
+      <div class="detail-card-heading"><div><p class="eyebrow">Acesso do cliente</p><h2>Convite para acessar</h2></div></div>
+      <p>Crie um link de uso único válido por 7 dias. Criar outro convite invalida o link anterior.</p>
+      <button type="button" class="secondary-button" (click)="createInvite()" [disabled]="isCreatingInvite">{{ isCreatingInvite ? 'Criando convite…' : 'Criar convite' }}</button>
+      <label *ngIf="inviteLink">Link para enviar ao cliente<input readonly [value]="inviteLink" (focus)="$any($event.target).select()"></label>
+    </section>
 
     <section class="detail-grid" [class.is-editing]="isEditing">
       <article class="detail-card profile-card">

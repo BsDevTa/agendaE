@@ -24,6 +24,17 @@ public sealed class Tenant : BaseEntity
     public TipoNegocio TipoNegocio { get; private set; }
     public string FusoHorario { get; private set; } = "America/Bahia";
     public bool Ativo { get; private set; }
+    public int IntervaloAgendamentoMinutos { get; private set; } = 15;
+
+    public static bool IntervaloAgendamentoValido(int minutos) => minutos is 5 or 10 or 12 or 15 or 20 or 30 or 60;
+
+    public void AtualizarIntervaloAgendamento(int minutos)
+    {
+        if (!IntervaloAgendamentoValido(minutos))
+            throw new ArgumentOutOfRangeException(nameof(minutos), "O intervalo deve ser 5, 10, 12, 15, 20, 30 ou 60 minutos.");
+        IntervaloAgendamentoMinutos = minutos;
+        AtualizadoEm = DateTimeOffset.UtcNow;
+    }
 
     public void AtualizarFusoHorario(string fusoHorario)
     {

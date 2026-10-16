@@ -6,6 +6,7 @@ export interface Cliente {
   telefone: string | null;
   documento: string | null;
   ativo: boolean;
+  contaVinculada: boolean;
   criadoEm: string;
   atualizadoEm: string | null;
 }

@@ -29,4 +29,13 @@ export class ClientesService {
     const request: ClienteStatusRequest = { ativo };
     return this.http.patch<Cliente>(`${this.endpoint}/${id}/status`, request);
   }
+
+  criarConvite(id: string): Observable<ConviteClienteResponse> {
+    return this.http.post<ConviteClienteResponse>(`${this.endpoint}/${id}/convites`, {});
+  }
+}
+
+export interface ConviteClienteResponse {
+  token: string;
+  expiraEm: string;
 }

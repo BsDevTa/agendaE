@@ -11,6 +11,7 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
     public DbSet<Usuario> Usuarios => Set<Usuario>();
     public DbSet<UsuarioTenant> UsuariosTenants => Set<UsuarioTenant>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<ConviteCliente> ConvitesClientes => Set<ConviteCliente>();
     public DbSet<Estabelecimento> Estabelecimentos => Set<Estabelecimento>();
     public DbSet<Unidade> Unidades => Set<Unidade>();
     public DbSet<Cliente> Clientes => Set<Cliente>();
@@ -37,6 +38,7 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
             entity.Property(x => x.Slug).HasMaxLength(100).IsRequired();
             entity.HasIndex(x => x.Slug).IsUnique();
             entity.Property(x => x.FusoHorario).HasMaxLength(80).IsRequired();
+            entity.Property(x => x.IntervaloAgendamentoMinutos).HasDefaultValue(15).IsRequired();
             entity.Property(x => x.TipoNegocio).HasConversion<string>().HasMaxLength(40);
         });
         modelBuilder.Entity<Usuario>(entity =>
@@ -66,6 +68,20 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
             entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
             entity.HasOne<UsuarioTenant>().WithMany()
                 .HasForeignKey(x => new { x.TenantId, x.UsuarioId })
+                .HasPrincipalKey(x => new { x.TenantId, x.UsuarioId }).OnDelete(DeleteBehavior.Restrict);
+        });
+        modelBuilder.Entity<ConviteCliente>(entity =>
+        {
+            entity.HasKey(x => x.Id);
+            entity.HasAlternateKey(x => new { x.TenantId, x.Id });
+            entity.Property(x => x.EmailConvidado).HasMaxLength(320).IsRequired();
+            entity.Property(x => x.TokenHash).HasMaxLength(64).IsRequired();
+            entity.HasIndex(x => x.TokenHash).IsUnique();
+            entity.HasIndex(x => new { x.TenantId, x.ClienteId, x.RevogadoEm, x.UsadoEm });
+            entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
+            entity.HasOne<Cliente>().WithMany().HasForeignKey(x => new { x.TenantId, x.ClienteId })
+                .HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<UsuarioTenant>().WithMany().HasForeignKey(x => new { x.TenantId, x.CriadoPorUsuarioId })
                 .HasPrincipalKey(x => new { x.TenantId, x.UsuarioId }).OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<Estabelecimento>(entity =>
@@ -111,11 +127,14 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
         {
             entity.HasKey(x => x.Id);
             entity.HasAlternateKey(x => new { x.TenantId, x.Id });
+            entity.HasIndex(x => new { x.TenantId, x.UsuarioId }).IsUnique();
             entity.Property(x => x.Nome).HasMaxLength(180).IsRequired();
             entity.Property(x => x.Email).HasMaxLength(320);
             entity.Property(x => x.Telefone).HasMaxLength(40);
             entity.Property(x => x.Documento).HasMaxLength(40);
             entity.HasOne<Tenant>().WithMany().HasForeignKey(x => x.TenantId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<UsuarioTenant>().WithMany().HasForeignKey(x => new { x.TenantId, x.UsuarioId })
+                .HasPrincipalKey(x => new { x.TenantId, x.UsuarioId }).OnDelete(DeleteBehavior.Restrict);
             entity.HasQueryFilter(x => TenantAtualId.HasValue && x.TenantId == TenantAtualId.Value);
         });
         modelBuilder.Entity<Servico>(entity =>
@@ -259,6 +278,27 @@ public sealed class AgendaEDbContext(DbContextOptions<AgendaEDbContext> options,
         ValidarTenant();
         ValidarTenantContexto();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    internal Task<int> SaveChangesParaAceitacaoConviteClienteAsync(Guid tenantAutorizadoId, CancellationToken cancellationToken = default)
+    {
+        if (tenantAutorizadoId == Guid.Empty)
+            throw new InvalidOperationException("Tenant do convite inválido.");
+
+        foreach (var entry in ChangeTracker.Entries().Where(x => x.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+        {
+            if (entry.Entity is Usuario && entry.State == EntityState.Added)
+                continue;
+
+            var tipoPermitido = entry.Entity is Cliente or UsuarioTenant or ConviteCliente;
+            if (!tipoPermitido || entry.Entity is not ITenantEntity entidade ||
+                entry.State == EntityState.Deleted ||
+                entidade.TenantId != tenantAutorizadoId ||
+                (entry.State == EntityState.Modified && entry.Property(nameof(ITenantEntity.TenantId)).IsModified))
+                throw new InvalidOperationException("A aceitação do convite tentou alterar dados fora do tenant autorizado.");
+        }
+
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess: true, cancellationToken);
     }
 
     private void ValidarTenant()

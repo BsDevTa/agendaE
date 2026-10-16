@@ -12,6 +12,12 @@ public sealed class ProfissionalUnidadeRepository(AgendaEDbContext dbContext) : 
             .OrderBy(x => x.UnidadeId)
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<ProfissionalUnidade>> ListarAtivosPorUnidadeAsync(Guid unidadeId, CancellationToken cancellationToken = default) =>
+        await dbContext.ProfissionaisUnidades.AsNoTracking()
+            .Where(x => x.UnidadeId == unidadeId && x.Ativo)
+            .OrderBy(x => x.ProfissionalId)
+            .ToListAsync(cancellationToken);
+
     public Task<ProfissionalUnidade?> ObterPorChaveAsync(Guid profissionalId, Guid unidadeId, CancellationToken cancellationToken = default) =>
         dbContext.ProfissionaisUnidades.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ProfissionalId == profissionalId && x.UnidadeId == unidadeId, cancellationToken);

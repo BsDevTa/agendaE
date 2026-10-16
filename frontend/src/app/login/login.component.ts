@@ -1,13 +1,13 @@
 import { CommonModule } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthService } from '../auth/auth.service';
 
 @Component({
   selector: 'app-login',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './login.component.html',
   styleUrl: './login.component.scss'
 })
@@ -18,6 +18,7 @@ export class LoginComponent implements OnInit {
   errorMessage = '';
   isLoading = false;
   showPassword = false;
+  isClienteFlow = false;
 
   constructor(
     private readonly auth: AuthService,
@@ -26,6 +27,8 @@ export class LoginComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    this.tenantId = this.route.snapshot.queryParamMap.get('tenantId') ?? '';
+    this.isClienteFlow = this.route.snapshot.queryParamMap.get('returnUrl') === '/cliente/agenda';
     if (this.route.snapshot.queryParamMap.has('expired')) {
       this.errorMessage = 'Sua sessão expirou. Entre novamente para continuar.';
     }
@@ -42,7 +45,10 @@ export class LoginComponent implements OnInit {
     this.auth.login({ email: this.email.trim(), senha: this.senha, tenantId: this.tenantId.trim() }).subscribe({
       next: () => {
         this.isLoading = false;
-        void this.router.navigate(['/admin']);
+        const destination = this.route.snapshot.queryParamMap.get('returnUrl') === '/cliente/agenda'
+          ? '/cliente/agenda'
+          : '/admin';
+        void this.router.navigateByUrl(destination);
       },
       error: error => {
         this.isLoading = false;

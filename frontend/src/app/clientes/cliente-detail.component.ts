@@ -20,6 +20,8 @@ export class ClienteDetailComponent implements OnInit {
   errorMessage = '';
   successMessage = '';
   confirmingDeactivation = false;
+  isCreatingInvite = false;
+  inviteLink = '';
 
   readonly form: FormGroup;
 
@@ -145,6 +147,25 @@ export class ClienteDetailComponent implements OnInit {
       error: () => {
         this.isSaving = false;
         this.errorMessage = 'Não foi possível desativar este cliente.';
+      }
+    });
+  }
+
+  createInvite(): void {
+    if (!this.cliente) return;
+    this.isCreatingInvite = true;
+    this.errorMessage = '';
+    this.successMessage = '';
+    this.inviteLink = '';
+    this.clientesService.criarConvite(this.cliente.id).subscribe({
+      next: convite => {
+        this.isCreatingInvite = false;
+        this.inviteLink = `${window.location.origin}/convites/aceitar?tenantId=${encodeURIComponent(this.cliente!.tenantId)}#${encodeURIComponent(convite.token)}`;
+        this.successMessage = 'Convite criado. Envie o link ao cliente; ele expira em 7 dias.';
+      },
+      error: () => {
+        this.isCreatingInvite = false;
+        this.errorMessage = 'Não foi possível criar o convite. Verifique se o cliente tem e-mail e ainda não possui uma conta vinculada.';
       }
     });
   }

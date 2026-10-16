@@ -12,6 +12,9 @@ public sealed class ClienteRepository(AgendaEDbContext db) : IClienteRepository
     public Task<Cliente?> ObterPorIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         db.Clientes.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
 
+    public Task<Cliente?> ObterPorUsuarioAsync(Guid usuarioId, CancellationToken cancellationToken = default) =>
+        db.Clientes.SingleOrDefaultAsync(x => x.UsuarioId == usuarioId, cancellationToken);
+
     public async Task AdicionarAsync(Cliente cliente, CancellationToken cancellationToken = default)
     {
         await db.Clientes.AddAsync(cliente, cancellationToken);

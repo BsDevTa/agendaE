@@ -145,7 +145,12 @@ public sealed class AgendamentosController(
         agendamento.Fim,
         agendamento.Status,
         agendamento.CriadoEm,
-        agendamento.AtualizadoEm);
+        agendamento.AtualizadoEm,
+        agendamento.Cliente?.Nome,
+        agendamento.Profissional?.Nome,
+        agendamento.Servico?.Nome,
+        agendamento.Unidade?.Nome,
+        agendamento.Unidade?.FusoHorario);
 }
 
 public sealed class CriarAgendamentoRequest
@@ -177,4 +182,9 @@ public sealed record AgendamentoResponse(
     DateTimeOffset Fim,
     StatusAgendamento Status,
     DateTimeOffset CriadoEm,
-    DateTimeOffset? AtualizadoEm);
+    DateTimeOffset? AtualizadoEm,
+    string? ClienteNome = null,
+    string? ProfissionalNome = null,
+    string? ServicoNome = null,
+    string? UnidadeNome = null,
+    string? UnidadeFusoHorario = null);
